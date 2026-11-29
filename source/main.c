@@ -1923,7 +1923,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     mbps = (e.bytes_video - bytes_janela) * 8.0 / dt / 1e6;
                     quadros_janela = e.quadros;
                     bytes_janela = e.bytes_video;
-                    DecodEstado d = {0};
+                    DecodEstado d;
                     decod_ler(&d);
                     fps_decod = (d.decodificados - decod_janela) / dt;
                     decod_janela = d.decodificados;
@@ -1939,13 +1939,11 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     // na hora se aparecer um problema novo (erro, perda, falta de
                     // áudio). v0.13.3: com uma linha a cada 10 s, 2 h de jogo
                     // enchiam o log de 1 MB (log de 28/11).
-                    DecodEstado d = {0};
                     AudioEstado a = {0};
                     bool escrever = false;
                     if (agora - t_log_video >= 10.0) {
                         t_log_video = agora;
-                        decod_ler(&d);
-                        audio_ler(&a);
+                        audio_ler(&a); // d foi lido logo acima
                         unsigned long problemas = d.erros + d.descartados + a.perdidos + a.faltas +
                                                   e.rede.quadros_perdidos;
                         escrever = agora - e.t_conectado < 60 || problemas != problemas_logados ||
@@ -1978,7 +1976,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                 // O decodificador perdeu quadros (fila cheia ou erro): pede um
                 // quadro-chave para recomeçar limpo, no máximo um por segundo
                 {
-                    DecodEstado d = {0};
+                    DecodEstado d;
                     decod_ler(&d);
                     if (d.precisa_chave && agora - ultimo_pedido_chave >= 1.0) {
                         decod_limpar_pedido_chave();
