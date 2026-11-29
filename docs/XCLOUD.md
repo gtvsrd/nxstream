@@ -43,6 +43,7 @@ Como no resto do projeto, cada fase termina com um `.nro` testado no Switch ante
 | X1 | v0.12.0 | Funcionou no Switch (25/11): Gears Tactics abriu e conectou na 1ª |
 | X2 | v0.12.1 / v0.12.2 | Funcionou (25/11): 11 min em 720p, 0 erros de decodificação |
 | X3 | v0.13.0 – v0.13.2 | Funcionou (25/11): capas, aba lembrada, busca; v0.13.2 abre na hora |
+| X4 | v0.14.0 | Experimento em teste: retomar a mesma sessão depois de uma queda |
 
 ### Detalhes por fase
 

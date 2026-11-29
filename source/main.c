@@ -59,6 +59,9 @@ static XConsole g_console;               // console escolhido na lista
 // xCloud (fase X1): sessão de um jogo na nuvem. g_console vira só o rótulo das
 // telas (nome do jogo, tipo "Xbox Cloud Gaming"); o resto do fluxo é o mesmo.
 static bool g_na_nuvem = false;
+// Fase X4: a conexão em andamento é uma tentativa de retomar a mesma sessão da
+// nuvem depois de uma queda (o jogo continuaria de onde estava)
+static bool g_retomando = false;
 static XTitulo g_jogo;
 static bool g_auto_conexao_feita = false; // já passou pela lista uma vez (conexão automática só na 1ª)
 static bool g_reconectando = false;      // fase 4: falhas na conexão viram nova tentativa, não tela de erro
@@ -381,7 +384,7 @@ static const char *endereco_curto(const char *url) {
 typedef enum {
     CH_RENOVAR, CH_STREAMING, CH_LISTAR, CH_SESSAO_INICIAR, CH_SESSAO_ESTADO, CH_TOKEN_CONSOLE,
     CH_SESSAO_CONECTAR, CH_ENVIAR_SDP, CH_RECEBER_SDP, CH_ENVIAR_ICE, CH_RECEBER_ICE, CH_OBTER_NOVO,
-    CH_NUVEM_ACESSO, CH_NUVEM_LISTAR, CH_TEMPO_ESPERA,
+    CH_NUVEM_ACESSO, CH_NUVEM_LISTAR, CH_TEMPO_ESPERA, CH_SESSOES_ATIVAS,
 } TipoChamada;
 
 static AuthStatus obter_streaming_novo(AuthConta *conta, AuthStreaming *novo);
@@ -421,6 +424,7 @@ static void chamada_executar(Chamada *c) {
         case CH_NUVEM_ACESSO:    c->r = obter_nuvem_novo(c->conta, c->streaming); break;
         case CH_NUVEM_LISTAR:    c->r = xnuvem_listar(c->streaming, (XTitulos *)c->saida); break;
         case CH_TEMPO_ESPERA:    c->r = xapi_tempo_espera(c->streaming, c->texto); break;
+        case CH_SESSOES_ATIVAS:  c->r = xapi_sessoes_ativas(c->streaming); break;
     }
 }
 
@@ -1905,6 +1909,10 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     ultimo_keepalive = armGetSystemTick();
                     g_ultimo_congelamento = 0;
                     LOG("main: conectado ao console em %.2f s (oferta %.1f s, resposta %.1f s, candidatos %.1f s, %d candidato(s) aceito(s))", e.t_conectado, t_etapa[ET_OFERTA], t_etapa[ET_RESPOSTA], t_etapa[ET_CANDIDATOS], remotos_aceitos);
+                    if (g_retomando) {
+                        LOG("main: sessao da nuvem RETOMADA: o jogo deve continuar de onde estava");
+                        g_retomando = false;
+                    }
                 } else if (e.falhou) {
                     return falha_conexao(streaming, sessao, "A conexao com o console falhou.",
                                          "Confira se o Switch e o Xbox estao na mesma rede.");
@@ -2651,6 +2659,32 @@ static void encerrar_em_segundo_plano(const AuthStreaming *s, const XSessao *ses
     }
 }
 
+// Fase X4: a sessão da nuvem que caiu ainda pode ser retomada? Registra no log
+// as sessões ativas (para entender a API) e o estado da sessão; retomável se
+// ela continua "Provisioned". A tentativa em si é uma conexão WebRTC nova na
+// mesma sessão; se falhar, passo_sessao segue como antes (sessão nova).
+static bool nuvem_sessao_retomavel(AuthStreaming *streaming, XSessao *sessao) {
+    mostrar_conexao("A conexão caiu", "Tentando voltar ao mesmo jogo na nuvem", NULL);
+    chamar((Chamada){.tipo = CH_SESSOES_ATIVAS, .streaming = streaming});
+    char detalhe[160] = "";
+    XSessaoEstado estado = XSESSAO_ERRO;
+    // Logo depois do repouso a rede pode demorar um pouco: até 3 tentativas
+    for (int i = 0; i < 3 && estado == XSESSAO_ERRO; i++) {
+        if (i) {
+            u64 t0 = armGetSystemTick();
+            bool fechar = false;
+            while (segundos_desde(t0) < 1.0 && !fechar)
+                quadro(&fechar);
+        }
+        detalhe[0] = '\0';
+        estado = (XSessaoEstado)chamar((Chamada){.tipo = CH_SESSAO_ESTADO, .streaming = streaming, .sessao = sessao,
+                                                 .detalhe = detalhe, .tam = sizeof detalhe});
+    }
+    LOG("main: sessao da nuvem depois da queda: %s%s%s", xapi_sessao_estado_texto(estado), detalhe[0] ? " - " : "",
+        detalhe);
+    return estado == XSESSAO_PRONTA;
+}
+
 static Passo passo_sessao(AuthConta *conta, AuthStreaming *streaming) {
     XSessao sessao;
     double tempo_preparo = 0;
@@ -2662,6 +2696,8 @@ static Passo passo_sessao(AuthConta *conta, AuthStreaming *streaming) {
         return p;
 
     int tentativa = 0;
+    bool retomada_tentada = false;
+    g_retomando = false;
     for (;;) {
         g_reconectando = tentativa > 0;
         g_chegou_a_conectar = false;
@@ -2679,8 +2715,13 @@ static Passo passo_sessao(AuthConta *conta, AuthStreaming *streaming) {
             g_reconectando = false;
             return p;
         }
-        if (g_chegou_a_conectar) // estava funcionando: recomeça a contagem
+        if (g_chegou_a_conectar) { // estava funcionando: recomeça a contagem
             tentativa = 0;
+            retomada_tentada = false;
+        } else if (g_retomando) {
+            LOG("main: nao deu para retomar a sessao da nuvem; abrindo uma nova (o jogo recomeca)");
+            g_retomando = false;
+        }
 
         // Fecha a sessão antiga (não aceita outra conexão) e abre outra. O token
         // é renovado antes se tiver vencido (senão o próprio encerramento dá 401).
@@ -2692,6 +2733,17 @@ static Passo passo_sessao(AuthConta *conta, AuthStreaming *streaming) {
         }
         keepalive_esperar();
         garantir_streaming(conta, streaming);
+        // Fase X4: na nuvem, uma sessão nova recomeça o jogo. Antes de fechar a
+        // antiga, tenta uma conexão nova nela (uma vez por queda).
+        if (g_na_nuvem && !retomada_tentada) {
+            retomada_tentada = true;
+            if (nuvem_sessao_retomavel(streaming, &sessao)) {
+                LOG("main: tentando retomar a mesma sessao da nuvem");
+                g_retomando = true;
+                tentativa = 1; // g_reconectando: uma falha volta como PASSO_RECONECTAR
+                continue;
+            }
+        }
         encerrar_em_segundo_plano(streaming, &sessao);
         for (;;) {
             tentativa++;

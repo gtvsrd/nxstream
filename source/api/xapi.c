@@ -130,6 +130,17 @@ int xapi_tempo_espera(const AuthStreaming *s, const char *title_id) {
     return seg;
 }
 
+long xapi_sessoes_ativas(const AuthStreaming *s) {
+    g_erro[0] = '\0';
+    HttpResposta r;
+    if (!xapi_requisicao(s, HTTP_GET, API_CAMINHO_ATIVAS_NUVEM, NULL, &r))
+        return 0;
+    long st = r.status;
+    LOG("xapi: sessoes ativas na nuvem (HTTP %ld, %zu bytes): %.800s", st, r.tamanho, r.corpo ? r.corpo : "");
+    http_resposta_liberar(&r);
+    return st;
+}
+
 static char *caminho_sessao(const XSessao *sessao, const char *sufixo) {
     size_t tam = strlen(sessao->caminho) + strlen(sufixo) + 1;
     char *c = malloc(tam);

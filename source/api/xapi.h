@@ -50,6 +50,9 @@ bool xapi_listar_consoles(const AuthStreaming *streaming, XConsoles *consoles);
 bool xapi_sessao_iniciar(const AuthStreaming *s, const char *server_id, const char *title_id, XSessao *sessao);
 // Nuvem: estimativa de espera do jogo em segundos (-1 = não veio). Só informativo.
 int  xapi_tempo_espera(const AuthStreaming *s, const char *title_id);
+// Nuvem (fase X4): sessões ainda abertas. Só diagnóstico: o corpo vai para o
+// log. Retorna o HTTP (0 = sem rede).
+long xapi_sessoes_ativas(const AuthStreaming *s);
 // detalhe recebe o estado bruto ou a mensagem de erro do servidor
 XSessaoEstado xapi_sessao_estado(const AuthStreaming *s, const XSessao *sessao,
                                  char *detalhe, int tam_detalhe);
