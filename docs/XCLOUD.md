@@ -149,6 +149,18 @@ Como no resto do projeto, cada fase termina com um `.nro` testado no Switch ante
 
 **X4 – Reconexão.** O ponto mais incerto. Investigar se uma sessão de nuvem continua viva depois da queda e se aceita nova conexão (no Remote Play não aceita), ou se `/v5/sessions/cloud/active` permite retomar o mesmo jogo. Se não der para retomar, avisar o usuário antes de abrir sessão nova, porque o jogo pode recomeçar do último salvamento.
 
+**X4 – Como ficou (v0.14.0): experimento.** Não há documentação pública de "retomar" uma sessão da nuvem; o Greenlight só lista `/v5/sessions/cloud/active`, sem reconectar. No console, uma sessão não aceita uma 2ª conexão WebRTC (fase 4); na nuvem, ainda não se sabe. O teste é feito no Switch, com segurança:
+- Quando a conexão de um jogo da nuvem cai (queda de rede, repouso do Switch, HOME demorado), o app **não fecha a sessão** na hora. Antes, registra no log as sessões ativas (`xapi: sessoes ativas na nuvem (HTTP N): ...`) e o estado da sessão (`sessao da nuvem depois da queda: ...`, com até 3 tentativas se a rede ainda estiver voltando).
+- Se ela continua `Provisioned`, o app tenta uma conexão WebRTC nova **na mesma sessão** (oferta, resposta e candidatos de novo), com a tela "Tentando voltar ao mesmo jogo na nuvem". Se der certo, o log diz `sessao da nuvem RETOMADA` e o jogo continua de onde estava.
+- Se não der (estado diferente, servidor recusando a oferta, conexão sem completar), o log diz `nao deu para retomar ... abrindo uma nova` e segue o caminho de antes: fecha a antiga e abre uma sessão nova (o jogo recomeça). Uma tentativa por queda.
+- Desconectar pelo menu continua fechando a sessão na hora.
+
+| Teste (v0.14.0) | O que observar no log |
+|---|---|
+| Jogar na nuvem, pôr o Switch em repouso por ~1 min e voltar | `sessoes ativas`, `depois da queda: ...` e `RETOMADA` ou `nao deu para retomar` |
+| O mesmo com ~10 min de repouso | Até quando a sessão continua `Provisioned` |
+| Desligar o Wi-Fi do Switch por alguns segundos durante o jogo | Idem |
+
 ## Riscos
 
 | Risco | Impacto | Mitigação |
