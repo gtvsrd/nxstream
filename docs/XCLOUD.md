@@ -132,6 +132,10 @@ Como no resto do projeto, cada fase termina com um `.nro` testado no Switch ante
 
 **v0.13.2:** a lista de jogos liberados fica salva no SD (`/switch/NXStream/nuvem-lista.json`, com os nomes do cache): a aba abre **na hora** com ela e uma thread busca a atual por trás (com o acesso, se o token da conta for recente); o rótulo mostra "atualizando..." e, quando a lista nova chega, a grade é remontada sem perder o jogo selecionado. − também atualiza por trás. Se A for apertado durante a atualização, o app espera ela terminar ("Atualizando a lista de jogos..."), porque a sessão precisa do acesso. O log da lista de consoles só aparece quando algo muda (antes, a cada 2 s na espera do Xbox ligar).
 
+**Resultado da v0.13.2 (log de 28/11):** a aba abriu na hora com a lista salva e a atual chegou por trás em 8–10 s (um jogo novo entrou: 623). Foto do perfil funcionando (5,8 KB). **30 min de Gears of War: E-Day** na nuvem: 60 quadros/s, ~5 Mbps, 0 erros de decodificação, 0 quadros perdidos; 27% dos pacotes fora de ordem e 75 recuperados por NACK, como antes. No mesmo dia, 1 h 33 min no console sem nenhum problema.
+
+**v0.13.3:** o log de 1 MB enchia em ~2 h de jogo (uma linha de estatísticas a cada 10 s) e era apagado inteiro. Agora: linha a cada 10 s só no 1º minuto da sessão, depois a cada 60 s, ou na hora quando aparece um problema novo (erro de decodificação, quadro perdido, perda ou falta de áudio). E o log cheio vira `NXStream.anterior.log` em vez de ser apagado.
+
 **v0.13.1** (pedido do usuário): L e R desenhados no formato dos botões de ombro (topo reto do lado de dentro, curva para fora) nas abas e no rodapé; **foto do perfil** (gamerpic) no lugar da inicial. A foto vem de `profile.xboxlive.com/users/me/profile/settings?settings=GameDisplayPicRaw` (XSTS do Xbox Live comum, cabeçalho `XBL3.0 x=uhs;token`), em 64x64, buscada por trás uma vez a cada abertura e guardada em `/switch/NXStream/foto.png`, que aparece na hora nas aberturas seguintes. Sair da conta apaga a foto.
 
 | Teste (v0.13.0) | Resultado esperado | Resultado obtido |

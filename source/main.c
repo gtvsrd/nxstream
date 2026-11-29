@@ -1784,7 +1784,8 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
     double fps_decod = 0;
     float hist_mbps[UI_HIST]; // taxa de cada segundo, para o gráfico das estatísticas
     int hist_inicio = 0, hist_total = 0;
-    double t_log_video = 0;
+    double t_log_video = 0, t_log_escrito = 0;
+    unsigned long problemas_logados = 0;
     long status_keepalive = -1;
     int ka_ok = 0, ka_falhas = 0;
     bool keepalive_apos_sleep = false, keepalive_marcar = false;
@@ -1922,7 +1923,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     mbps = (e.bytes_video - bytes_janela) * 8.0 / dt / 1e6;
                     quadros_janela = e.quadros;
                     bytes_janela = e.bytes_video;
-                    DecodEstado d;
+                    DecodEstado d = {0};
                     decod_ler(&d);
                     fps_decod = (d.decodificados - decod_janela) / dt;
                     decod_janela = d.decodificados;
@@ -1934,13 +1935,25 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                         hist_inicio = (hist_inicio + 1) % UI_HIST;
                     }
                     t_janela = agora;
-                    // Uma linha a cada 10 s no log, para comparar com o que a tela mostra
+                    // Linha no log: a cada 10 s no 1º minuto; depois a cada 60 s, ou
+                    // na hora se aparecer um problema novo (erro, perda, falta de
+                    // áudio). v0.13.3: com uma linha a cada 10 s, 2 h de jogo
+                    // enchiam o log de 1 MB (log de 28/11).
+                    DecodEstado d = {0};
+                    AudioEstado a = {0};
+                    bool escrever = false;
                     if (agora - t_log_video >= 10.0) {
                         t_log_video = agora;
-                        DecodEstado d;
                         decod_ler(&d);
-                        AudioEstado a;
                         audio_ler(&a);
+                        unsigned long problemas = d.erros + d.descartados + a.perdidos + a.faltas +
+                                                  e.rede.quadros_perdidos;
+                        escrever = agora - e.t_conectado < 60 || problemas != problemas_logados ||
+                                   agora - t_log_escrito >= 60;
+                        problemas_logados = problemas;
+                    }
+                    if (escrever) {
+                        t_log_escrito = agora;
                         LOG("main: video %.0f fps, %.1f Mbps, %lu quadros, %lu chave, %dx%d | decod %.0f/s, "
                             "%.1f ms (max %.1f), %lu erros, %lu descartados | tela %lu pulados, %lu repetidos | "
                             "audio %lu pacotes, %lu perdidos, fila %d ms, %lu faltas, %lu cortados ms, "
@@ -1965,7 +1978,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                 // O decodificador perdeu quadros (fila cheia ou erro): pede um
                 // quadro-chave para recomeçar limpo, no máximo um por segundo
                 {
-                    DecodEstado d;
+                    DecodEstado d = {0};
                     decod_ler(&d);
                     if (d.precisa_chave && agora - ultimo_pedido_chave >= 1.0) {
                         decod_limpar_pedido_chave();

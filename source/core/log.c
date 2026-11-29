@@ -3,10 +3,12 @@
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 
-// Acima disto, o log é recomeçado do zero na próxima abertura do app
+// Acima disto, o log vira o "anterior" na próxima abertura do app e um novo
+// começa (v0.13.3: antes era apagado e o histórico se perdia)
 #define LOG_TAMANHO_MAXIMO (1024 * 1024)
 
 static FILE *g_arquivo = NULL;
@@ -16,13 +18,26 @@ static pthread_mutex_t g_trava = PTHREAD_MUTEX_INITIALIZER;
 
 void log_iniciar(const char *caminho, bool tambem_stderr) {
     g_stderr = tambem_stderr;
-    bool recomecar = false;
+    bool recomecar = false, guardou = false;
+    char anterior[256] = "";
     if (caminho) {
         struct stat info;
         recomecar = stat(caminho, &info) == 0 && info.st_size > LOG_TAMANHO_MAXIMO;
+        if (recomecar) {
+            // NXStream.log -> NXStream.anterior.log (substitui o anterior mais antigo)
+            const char *ponto = strrchr(caminho, '.');
+            int base = ponto ? (int)(ponto - caminho) : (int)strlen(caminho);
+            snprintf(anterior, sizeof anterior, "%.*s.anterior%s", base, caminho, ponto ? ponto : "");
+            remove(anterior);
+            guardou = rename(caminho, anterior) == 0;
+        }
         g_arquivo = fopen(caminho, recomecar ? "w" : "a");
     }
-    log_msg("===== NXStream iniciado =====%s", recomecar ? " (log anterior passou de 1 MB e foi apagado)" : "");
+    const char *nome = strrchr(anterior, '/');
+    log_msg("===== NXStream iniciado =====%s%s%s", !recomecar ? "" : guardou ? " (log anterior passou de 1 MB: "
+                                                                               "guardado em "
+                                                                           : " (log anterior passou de 1 MB e foi apagado",
+            guardou ? (nome ? nome + 1 : anterior) : "", recomecar ? ")" : "");
 }
 
 void log_fechar(void) {
