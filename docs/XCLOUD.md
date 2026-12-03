@@ -161,6 +161,8 @@ Como no resto do projeto, cada fase termina com um `.nro` testado no Switch ante
 | O mesmo com ~10 min de repouso | Até quando a sessão continua `Provisioned` |
 | Desligar o Wi-Fi do Switch por alguns segundos durante o jogo | Idem |
 
+**Resultado do 1º teste (log de 02/12, v0.14.0).** Depois de ~7 min com o Switch em repouso, a sessão já não existia: o keepalive respondeu `404 SessionNotFound` e `/v5/sessions/cloud/active` respondeu HTTP 404 vazio. Com esse tempo de repouso não há o que retomar; o app abriu uma sessão nova, como esperado. A v0.14.1 para de insistir quando recebe 404. Falta testar quedas curtas (segundos, ou ~1 min de repouso).
+
 ## Riscos
 
 | Risco | Impacto | Mitigação |

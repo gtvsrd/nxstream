@@ -530,7 +530,7 @@ static void abas(void) {
 static void cabecalho(void) {
     logo(72, 52, 56);
     texto(110, 35, 28, COR_TEXTO, "NXStream", 0);
-    if (g_aba >= 0 && (g_t.tipo == T_LISTA || g_t.tipo == T_NUVEM))
+    if (g_aba >= 0 && g_t.tipo != T_CODIGO) // v0.14.1: em todas as telas (menos o login)
         abas();
     if (g_conta[0]) { // gamertag com a foto do perfil (ou a inicial num círculo)
         int w = largura(22, g_conta);

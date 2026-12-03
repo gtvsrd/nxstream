@@ -37,6 +37,7 @@ int main(int argc, char **argv) {
             if (dx * dx + dy2 * dy2 < 260) c = 0xFF2B8AD4;           // ombros
             foto[j * UI_FOTO + i] = c;
         }
+    ui_definir_abas(0); // v0.14.1: abas em todas as telas (menos o login)
     ui_status("Conectando a XBOX", "Preparando o console",
               "Xbox Series X · em repouso · 6 s\nSe o console estava em repouso, ele acorda sem ligar a TV.",
               "B=Cancelar");
@@ -48,10 +49,15 @@ int main(int argc, char **argv) {
     ui_status("Conectando a XBOX", "O Xbox está desligado",
               "Ligue o console pelo botão: o NXStream conecta sozinho quando ele ligar (12 s).\n"
               "Para ligar de longe: Configurações > Geral > Opções de energia > Suspensão.",
-              "B=Voltar para a lista|R=Jogos na nuvem|+=Fechar");
+              "B=Voltar para a lista|+=Fechar");
     ui_renderizar(px, UI_LARGURA, 0.3); salvar("11_ligue_o_xbox");
 
-    ui_definir_conta(NULL); // no login ainda não há conta
+    ui_definir_abas(1);
+    ui_status("Hades II", "Na fila para jogar", "Xbox Cloud Gaming · 48 s\nEspera estimada: 9 min", "B=Cancelar");
+    ui_renderizar(px, UI_LARGURA, 0.7); salvar("12_fila_nuvem");
+    ui_definir_abas(-1);
+
+    ui_definir_conta(NULL); // no login ainda não há conta (nem abas)
     ui_codigo(NULL, "microsoft.com/link", "ABCD1234", "Aguardando login · o código expira em 14:32",
               "A=Abrir a página no Switch|+=Fechar");
     ui_renderizar(px, UI_LARGURA, 0.5); salvar("3_codigo");
@@ -61,7 +67,9 @@ int main(int argc, char **argv) {
                 "xapi: criar sessao respondeu HTTP 503: {\"code\":\"ServiceUnavailable\"} Confira se o console "
                 "está ligado ou em repouso e conectado à internet.",
                 "A=Tentar de novo|B=Voltar para a lista|+=Fechar");
+    ui_definir_abas(0);
     ui_renderizar(px, UI_LARGURA, 0); salvar("4_erro");
+    ui_definir_abas(-1);
 
     ui_mensagem(UI_AVISO, "Sair da conta?", "Na próxima vez será preciso fazer login de novo.",
                 "A=Sair da conta|B=Cancelar");

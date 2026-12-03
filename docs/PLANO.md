@@ -19,6 +19,7 @@
 - **v0.11.1**: carga da nuvem mais rápida (gzip, nomes no SD): 2ª abertura em 5,7 s.
 - **v0.11.4**: grava no log o motivo quando o Xbox encerra a conexão.
 - **v0.14.0**: xCloud fase X4 (experimento): depois de uma queda, tenta voltar à mesma sessão da nuvem antes de abrir uma nova.
+- **v0.14.1**: abas Consoles | Nuvem no topo de todas as telas (carregamento, fila, conexão, erros); L/R interrompe o que estiver acontecendo e troca de aba. Log da sessão só quando o estado muda; sem novas tentativas de retomar quando a sessão da nuvem já foi apagada (404).
 - **v0.13.3**: log mais enxuto (estatísticas a cada 60 s depois do 1º minuto) e o log cheio é guardado como `NXStream.anterior.log`.
 - **v0.13.2**: aba Nuvem abre na hora com a lista salva e atualiza por trás.
 - **v0.13.1**: L e R no formato dos botões de ombro; foto do perfil no cabeçalho.

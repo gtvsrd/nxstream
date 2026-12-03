@@ -262,6 +262,45 @@ static void foto_buscar(const AuthConta *conta) {
     pthread_attr_destroy(&at);
 }
 
+// ---------------------------------------------------------------------------
+// Abas Consoles/Nuvem em todas as telas (v0.14.1, pedido do usuário): L ou R em
+// qualquer tela da interface (inclusive carregando) pede a troca de aba. quadro()
+// registra o pedido e já acende a aba de destino; cada tela atende quando pode
+// (uma chamada de rede em andamento termina antes) com aba_trocar(). Fora da
+// interface (vídeo) L e R vão para o jogo; no login não há abas.
+// ---------------------------------------------------------------------------
+#define BOTAO_ABA (1ULL << 62) // "botão" devolvido por quadro() enquanto há pedido
+static bool g_abas_ativas = false;
+static bool g_aba_pedida = false;
+static bool g_aba_trocou = false; // o último passo veio de uma troca de aba
+static bool g_aba_nuvem;          // definido mais abaixo (última aba usada)
+static void aba_definir(bool nuvem);
+
+static void abas_ativar(bool sim) {
+    g_abas_ativas = sim;
+    g_aba_pedida = false;
+    ui_definir_abas(sim ? (g_aba_nuvem ? 1 : 0) : -1);
+}
+
+// Atende o pedido: muda a aba e devolve o passo dela
+static Passo aba_trocar(void) {
+    g_aba_pedida = false;
+    g_aba_trocou = true;
+    g_auto_conexao_feita = true; // trocar de aba não conecta sozinho ao console
+    aba_definir(!g_aba_nuvem);
+    ui_definir_abas(g_aba_nuvem ? 1 : 0);
+    LOG("main: troca para a aba %s", g_aba_nuvem ? "Nuvem" : "Consoles");
+    return g_aba_nuvem ? PASSO_NUVEM : PASSO_LISTA;
+}
+
+// Tela que não pode trocar de aba agora: esquece o pedido
+static void aba_ignorar(void) {
+    if (!g_aba_pedida)
+        return;
+    g_aba_pedida = false;
+    ui_definir_abas(g_abas_ativas ? (g_aba_nuvem ? 1 : 0) : -1);
+}
+
 static u64 quadro(bool *fechar) {
     uint32_t *nova = __atomic_exchange_n(&g_foto_nova, NULL, __ATOMIC_ACQUIRE);
     if (nova)
@@ -299,16 +338,33 @@ static u64 quadro(bool *fechar) {
     }
 
     padUpdate(&g_controle);
-    return padGetButtonsDown(&g_controle);
+    u64 b = padGetButtonsDown(&g_controle);
+    if (g_abas_ativas && ui_ativa()) {
+        if ((b & (HidNpadButton_L | HidNpadButton_R)) && !g_aba_pedida) {
+            g_aba_pedida = true;
+            ui_definir_abas(g_aba_nuvem ? 0 : 1); // a aba de destino acende na hora
+        }
+        b &= ~(u64)(HidNpadButton_L | HidNpadButton_R);
+        if (g_aba_pedida)
+            b |= BOTAO_ABA;
+    }
+    return b;
 }
 
 // Espera um dos botões da máscara. Retorna o botão, ou 0 se o app vai fechar.
+// Com BOTAO_ABA na máscara, devolve BOTAO_ABA quando L/R pede a troca de aba;
+// sem ele, o pedido é esquecido.
 static u64 esperar_botao(u64 mascara) {
     bool fechar = false;
     while (!fechar) {
-        u64 b = quadro(&fechar) & mascara;
+        u64 b = quadro(&fechar);
+        if ((b & BOTAO_ABA) && !(mascara & BOTAO_ABA)) {
+            aba_ignorar();
+            b &= ~BOTAO_ABA;
+        }
+        b &= mascara;
         if (b)
-            return b;
+            return (b & BOTAO_ABA) ? BOTAO_ABA : b;
     }
     return 0;
 }
@@ -361,7 +417,7 @@ static void mostrar_mensagem(UiTipo tipo, const char *titulo, const char *detalh
 static u64 mostrar_erro(const char *titulo, const char *detalhe, bool permite_sair_conta) {
     mostrar_mensagem(UI_ERRO, titulo, detalhe,
                      permite_sair_conta ? "A=Tentar de novo|X=Sair da conta|+=Fechar" : "A=Tentar de novo|+=Fechar");
-    u64 mascara = HidNpadButton_A | HidNpadButton_Plus;
+    u64 mascara = HidNpadButton_A | HidNpadButton_Plus | BOTAO_ABA;
     if (permite_sair_conta)
         mascara |= HidNpadButton_X;
     return esperar_botao(mascara);
@@ -592,21 +648,36 @@ static Passo passo_streaming(AuthConta *conta, AuthStreaming *streaming, bool co
         }
         if (st != AUTH_OK) {
             u64 b = mostrar_erro("Não foi possível entrar na conta.", auth_ultimo_erro(), true);
+            if (b == BOTAO_ABA) // sem a conta não há aba que funcione: tenta de novo
+                aba_ignorar();
             if (b == HidNpadButton_X) {
                 auth_apagar(NX_ARQ_TOKEN);
                 auth_conta_liberar(conta);
                 return PASSO_LOGIN;
             }
-            return b == HidNpadButton_A ? PASSO_STREAMING : PASSO_SAIR;
+            return b == HidNpadButton_A || b == BOTAO_ABA ? PASSO_STREAMING : PASSO_SAIR;
         }
         if (!auth_salvar_refresh(NX_ARQ_TOKEN, conta->refresh_token))
             LOG("main: nao foi possivel salvar o token renovado");
     }
 
+    // v0.14.1: na aba Nuvem o acesso ao console (xhome) não é preciso agora;
+    // passo_lista pede quando o usuário for para Consoles (log de 03/12: ~4,5 s
+    // de espera a mais na abertura direto na Nuvem)
+    if (g_aba_nuvem || g_aba_pedida) {
+        if (g_aba_pedida)
+            return aba_trocar();
+        return PASSO_NUVEM;
+    }
+
     mostrar_aguarde("Conectando ao Xbox Live...");
     AuthStatus st = (AuthStatus)chamar((Chamada){.tipo = CH_STREAMING, .conta = conta, .streaming = streaming});
+    if (st == AUTH_OK && g_aba_pedida)
+        return aba_trocar();
     if (st != AUTH_OK) {
         u64 b = mostrar_erro("Não foi possível acessar o Xbox Live.", auth_ultimo_erro(), true);
+        if (b == BOTAO_ABA)
+            return aba_trocar();
         if (b == HidNpadButton_X) {
             auth_apagar(NX_ARQ_TOKEN);
             auth_conta_liberar(conta);
@@ -640,7 +711,7 @@ static XConsole g_console_salvo; // server_id vazio = nenhum
 // v0.12.3 fica guardado em conta.json; some quando uma sessão com ele dá certo.
 static char g_console_desligado[64];
 // Última aba usada (v0.13.0): o app abre nela (decisão do roadmap do xCloud)
-static bool g_aba_nuvem = false;
+// g_aba_nuvem (declarado lá em cima): última aba usada; o app abre nela
 static bool g_console_salvo_unico = false;
 
 static void conta_salvar(void) {
@@ -858,7 +929,8 @@ static int nuvem_job_esperar_na_tela(void) {
     mostrar_aguarde("Atualizando a lista de jogos...");
     bool fechar = false;
     while (!__atomic_load_n(&g_job.pronto, __ATOMIC_ACQUIRE))
-        quadro(&fechar);
+        if (quadro(&fechar) & BOTAO_ABA)
+            return 0; // troca de aba: a atualização continua por trás
     return nuvem_job_recolher(true);
 }
 
@@ -915,9 +987,11 @@ static void copiar_utf8(char *dst, size_t tam, const char *src) {
 
 // Erro na nuvem: A tenta de novo, B volta para os consoles
 static Passo erro_nuvem(const char *titulo, const char *detalhe) {
-    mostrar_mensagem(UI_ERRO, titulo, detalhe, "A=Tentar de novo|B=Voltar|+=Fechar");
-    u64 b = esperar_botao(HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus);
-    return b == HidNpadButton_A ? PASSO_NUVEM : b == HidNpadButton_B ? PASSO_LISTA : PASSO_SAIR;
+    mostrar_mensagem(UI_ERRO, titulo, detalhe, "A=Tentar de novo|+=Fechar");
+    u64 b = esperar_botao(HidNpadButton_A | HidNpadButton_Plus | BOTAO_ABA);
+    if (b == BOTAO_ABA)
+        return aba_trocar();
+    return b == HidNpadButton_A ? PASSO_NUVEM : PASSO_SAIR;
 }
 
 static void mostrar_titulo_detalhe(const XTitulo *x) {
@@ -927,7 +1001,7 @@ static void mostrar_titulo_detalhe(const XTitulo *x) {
              x->editora[0] ? "Editora: " : "", x->editora, x->editora[0] ? "\n" : "", x->titulo_id,
              x->produto_id[0] ? x->produto_id : "-", x->recente ? "\nJogado recentemente" : "");
     mostrar_mensagem(UI_INFO, x->nome[0] ? x->nome : x->titulo_id, det, "B=Voltar");
-    esperar_botao(HidNpadButton_B | HidNpadButton_A);
+    esperar_botao(HidNpadButton_B | HidNpadButton_A | BOTAO_ABA); // um pedido de aba fica para a grade
 }
 
 // --- Grade de capas da nuvem (v0.13.0) ----------------------------------------
@@ -1027,6 +1101,16 @@ static Passo nuvem_acesso(AuthConta *conta) {
     mostrar_aguarde("Acessando o Xbox Cloud Gaming...");
     AuthStreaming novo = {0};
     AuthStatus st = (AuthStatus)chamar((Chamada){.tipo = CH_NUVEM_ACESSO, .conta = conta, .streaming = &novo});
+    if (st != AUTH_INVALIDO && g_aba_pedida) {
+        if (st == AUTH_OK) { // o acesso já veio: guarda para quando voltar à aba
+            auth_streaming_liberar(&g_nuvem);
+            g_nuvem = novo;
+            g_nuvem_recusado = false;
+        } else {
+            auth_streaming_liberar(&novo);
+        }
+        return aba_trocar();
+    }
     if (st == AUTH_INVALIDO) {
         auth_streaming_liberar(&novo);
         auth_apagar(NX_ARQ_TOKEN);
@@ -1082,7 +1166,10 @@ static Passo passo_nuvem(AuthConta *conta) {
                 return p;
         }
         mostrar_aguarde("Carregando os jogos da nuvem...");
-        if (!chamar((Chamada){.tipo = CH_NUVEM_LISTAR, .streaming = &g_nuvem, .saida = &g_titulos})) {
+        bool listou = chamar((Chamada){.tipo = CH_NUVEM_LISTAR, .streaming = &g_nuvem, .saida = &g_titulos});
+        if (g_aba_pedida)
+            return aba_trocar(); // a lista (se veio) fica guardada para a volta
+        if (!listou) {
             if (strstr(xnuvem_ultimo_erro(), "HTTP 401"))
                 g_nuvem_recusado = true; // acesso recusado: renova na próxima tentativa
             return erro_nuvem("Não foi possível carregar os jogos da nuvem.", xnuvem_ultimo_erro());
@@ -1229,7 +1316,6 @@ static Passo passo_nuvem(AuthConta *conta) {
                                         : "A=Jogar|X=Detalhes|Y=Buscar|-=Atualizar|+=Fechar";
         modo_ui();
         if (ui_ativa()) {
-            ui_definir_abas(1);
             ui_nuvem(&n, rodape);
         } else {
             cabecalho();
@@ -1239,14 +1325,10 @@ static Passo passo_nuvem(AuthConta *conta) {
 
         bool fechar = false;
         u64 b = quadro(&fechar);
-        if (fechar || (b & HidNpadButton_Plus)) {
-            ui_definir_abas(-1);
+        if (fechar || (b & HidNpadButton_Plus))
             return PASSO_SAIR;
-        }
-        if (b & (HidNpadButton_L | HidNpadButton_R)) {
-            ui_definir_abas(-1);
-            return PASSO_LISTA; // aba Consoles
-        }
+        if (b & BOTAO_ABA)
+            return aba_trocar(); // aba Consoles
         if ((b & HidNpadButton_B) && g_busca[0]) {
             g_busca[0] = '\0';
             nuvem_montar_indices();
@@ -1263,23 +1345,21 @@ static Passo passo_nuvem(AuthConta *conta) {
         }
         if ((b & HidNpadButton_Minus) && !g_busca[0] && !g_job.rodando) {
             Passo p = nuvem_atualizar_por_tras(conta); // a grade continua na tela
-            if (p != PASSO_NUVEM) {
-                ui_definir_abas(-1);
+            if (p != PASSO_NUVEM)
                 return p;
-            }
             continue;
         }
         if ((b & HidNpadButton_X) && atual) {
-            ui_definir_abas(-1);
             mostrar_titulo_detalhe(atual);
             continue;
         }
         if ((b & HidNpadButton_A) && atual) {
             // Fase X1: abre o jogo na nuvem pelo mesmo fluxo da sessão do console
-            ui_definir_abas(-1);
             XTitulo escolhido = *atual; // a lista pode ser trocada durante a espera
             if (g_job.rodando)
                 nuvem_job_esperar_na_tela(); // a sessão precisa do acesso que ela traz
+            if (g_aba_pedida)
+                return aba_trocar();
             if (!g_nuvem.gs_token)
                 return erro_nuvem("Não foi possível acessar o Xbox Cloud Gaming.", g_job.erro);
             g_jogo = escolhido;
@@ -1346,8 +1426,10 @@ static bool console_esta_desligado(const XConsole *x) {
 
 static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
     g_na_nuvem = false; // daqui em diante as sessões são do console
-    // gsToken vencendo (dura ~4 h): obtém outro antes de usar
-    if (streaming->duracao_s > 0 && time(NULL) - streaming->obtido_em > streaming->duracao_s - 120)
+    // gsToken vencendo (dura ~4 h) ou ainda não pedido (o app abriu na Nuvem):
+    // obtém antes de usar
+    if (!streaming->gs_token ||
+        (streaming->duracao_s > 0 && time(NULL) - streaming->obtido_em > streaming->duracao_s - 120))
         return PASSO_STREAMING;
 
     // Abertura rápida: a conta tinha um só console da última vez. Abre a sessão
@@ -1372,8 +1454,13 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
 
     mostrar_aguarde("Procurando seus consoles...");
     XConsoles consoles;
-    if (!chamar((Chamada){.tipo = CH_LISTAR, .streaming = streaming, .saida = &consoles})) {
+    bool listou = chamar((Chamada){.tipo = CH_LISTAR, .streaming = streaming, .saida = &consoles});
+    if (g_aba_pedida)
+        return aba_trocar();
+    if (!listou) {
         u64 b = mostrar_erro("Não foi possível listar seus consoles.", xapi_ultimo_erro(), true);
+        if (b == BOTAO_ABA)
+            return aba_trocar();
         if (b == HidNpadButton_X && confirmar_sair_da_conta()) {
             auth_apagar(NX_ARQ_TOKEN);
             auth_conta_liberar(conta);
@@ -1425,7 +1512,6 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
                             "Dispositivos e conexões > Recursos remotos > Habilitar recursos remotos.";
         modo_ui();
         if (ui_ativa()) {
-            ui_definir_abas(0); // L/R troca para a aba Nuvem
             ui_lista("Seus consoles", conta_txt, itens, total, sel, total ? mensagem : vazia,
                      total ? "A=Conectar|Y=Atualizar|X=Sair da conta|-=Diagnóstico|+=Fechar"
                            : "Y=Atualizar|X=Sair da conta|-=Diagnóstico|+=Fechar");
@@ -1439,13 +1525,12 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
         }
 
         u64 b = esperar_botao(HidNpadButton_A | HidNpadButton_Y | HidNpadButton_X | HidNpadButton_Plus |
-                              HidNpadButton_Minus | HidNpadButton_L | HidNpadButton_R | HidNpadButton_AnyUp |
-                              HidNpadButton_AnyDown);
+                              HidNpadButton_Minus | BOTAO_ABA | HidNpadButton_AnyUp | HidNpadButton_AnyDown);
         mensagem = NULL;
         if (b == 0 || (b & HidNpadButton_Plus))
             return PASSO_SAIR;
-        if (b & (HidNpadButton_L | HidNpadButton_R))
-            return PASSO_NUVEM;
+        if (b == BOTAO_ABA)
+            return aba_trocar();
         if (b & HidNpadButton_Y)
             return PASSO_LISTA;
         if (b & HidNpadButton_Minus)
@@ -1492,7 +1577,9 @@ static Passo erro_sessao(const char *titulo, const char *detalhe) {
         return PASSO_RECONECTAR;
     }
     mostrar_mensagem(UI_ERRO, titulo, detalhe, "A=Tentar de novo|B=Voltar para a lista|+=Fechar");
-    u64 b = esperar_botao(HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus);
+    u64 b = esperar_botao(HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus | BOTAO_ABA);
+    if (b == BOTAO_ABA)
+        return aba_trocar();
     return b == HidNpadButton_A ? PASSO_SESSAO : b == HidNpadButton_B ? PASSO_LISTA : PASSO_SAIR;
 }
 
@@ -2020,7 +2107,9 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                                          "Ele foi desligado ou a sessão foi fechada no próprio console.\n"
                                          "Conectar de novo liga o Xbox outra vez, se estiver em suspensão.",
                                          "A=Conectar de novo|B=Voltar para a lista|+=Fechar");
-                    u64 b = esperar_botao(HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus);
+                    u64 b = esperar_botao(HidNpadButton_A | HidNpadButton_B | HidNpadButton_Plus | BOTAO_ABA);
+                    if (b == BOTAO_ABA)
+                        return aba_trocar();
                     return b == HidNpadButton_A ? PASSO_SESSAO : b == HidNpadButton_B ? PASSO_LISTA : PASSO_SAIR;
                 }
                 // Fase 4: queda. "desconectado" pode voltar sozinho em poucos segundos
@@ -2192,12 +2281,13 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
 
         u64 b = quadro(&fechar);
         u64 segurados = padGetButtons(&g_controle);
-        int acao = 0; // 1 = desconectar, 2 = fechar o app
+        int acao = 0; // 1 = desconectar, 2 = fechar o app, 3 = trocar de aba (v0.14.1)
         if (fechar) {
             acao = 2;
         } else if (!video_tela_ativa()) {
             if (b & HidNpadButton_Plus) acao = 2;
             else if (b & HidNpadButton_B) acao = 1;
+            else if (b & BOTAO_ABA) acao = 3;
         } else {
             // + e - segurados juntos por 1 s abrem o menu (+ sozinho não fecha mais
             // o app: na fase 3 os botões vão para o jogo)
@@ -2301,6 +2391,8 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
             modo_ui(); // solta os quadros da tela antes de fechar o decodificador
             conexao_encerrar();
             encerrar_sessao(streaming, sessao);
+            if (acao == 3)
+                return aba_trocar();
             return acao == 2 ? PASSO_SAIR : PASSO_LISTA;
         }
     }
@@ -2321,7 +2413,7 @@ static void mostrar_espera_ligar(int segundos) {
              "Ligue o console pelo botão: o NXStream conecta sozinho quando ele ligar (%d s).\n"
              "Para ligar de longe: Configurações > Geral > Opções de energia > Suspensão.",
              segundos);
-    mostrar_conexao("O Xbox está desligado", detalhe, "B=Voltar para a lista|R=Jogos na nuvem|+=Fechar");
+    mostrar_conexao("O Xbox está desligado", detalhe, "B=Voltar para a lista|+=Fechar");
 }
 
 // v0.12.4: em vez do erro, espera o Xbox ser ligado pelo botão. A Microsoft
@@ -2387,9 +2479,9 @@ static Passo esperar_xbox_ligar(AuthStreaming *streaming) {
             espera_terminar();
             return PASSO_LISTA;
         }
-        if (b & HidNpadButton_R) {
+        if (b & BOTAO_ABA) {
             espera_terminar();
-            return PASSO_NUVEM;
+            return aba_trocar();
         }
     }
 }
@@ -2419,6 +2511,10 @@ static Passo abrir_sessao_uma(AuthConta *conta, AuthStreaming *streaming, XSessa
                           .texto = g_na_nuvem ? "" : g_console.server_id,
                           .texto2 = g_na_nuvem ? g_jogo.titulo_id : NULL, .sessao = &sessao}))
         return erro_sessao("Nao foi possivel abrir a sessao.", xapi_ultimo_erro());
+    if (g_aba_pedida) { // L/R enquanto a sessão abria (v0.14.1)
+        encerrar_sessao(streaming, &sessao);
+        return aba_trocar();
+    }
     // Nuvem: a fila (WaitingForResources) e a preparação de um servidor podem
     // levar minutos; o console responde em segundos
     const int tempo_max = g_na_nuvem ? NUVEM_TEMPO_MAX_PREPARO_S : SESSAO_TEMPO_MAX_PREPARO_S;
@@ -2431,7 +2527,9 @@ static Passo abrir_sessao_uma(AuthConta *conta, AuthStreaming *streaming, XSessa
     double proxima = 0;
     int tentativas_connect = 0, erros_seguidos = 0, ultimo_segundo = -1;
     XSessaoEstado estado = XSESSAO_PREPARANDO;
-    char detalhe[160] = "";
+    char detalhe[160] = "", detalhe_logado[160] = "";
+    XSessaoEstado estado_logado = (XSessaoEstado)-1;
+    double proximo_log = 0;
     bool fechar = false;
 
     while (estado != XSESSAO_PRONTA) {
@@ -2453,7 +2551,14 @@ static Passo abrir_sessao_uma(AuthConta *conta, AuthStreaming *streaming, XSessa
             proxima = passou + SESSAO_INTERVALO_ESTADO_S;
             estado = (XSessaoEstado)chamar((Chamada){.tipo = CH_SESSAO_ESTADO, .streaming = streaming,
                                                      .sessao = &sessao, .detalhe = detalhe, .tam = sizeof detalhe});
-            LOG("main: sessao: %s (%.0f s)", detalhe[0] ? detalhe : xapi_sessao_estado_texto(estado), passou);
+            // v0.14.1: só quando muda (ou a cada 30 s); antes saía uma linha por
+            // segundo e a fila de 535 s do log de 02/12 virou centenas de linhas
+            if (estado != estado_logado || strcmp(detalhe, detalhe_logado) || passou >= proximo_log) {
+                LOG("main: sessao: %s (%.0f s)", detalhe[0] ? detalhe : xapi_sessao_estado_texto(estado), passou);
+                estado_logado = estado;
+                snprintf(detalhe_logado, sizeof detalhe_logado, "%s", detalhe);
+                proximo_log = passou + 30;
+            }
 
             // v0.12.6: sessão aberta enquanto o Xbox ainda ligava fica presa em
             // Provisioning até a Microsoft desistir (90 s, "ServerNeverRegistered").
@@ -2557,6 +2662,10 @@ static Passo abrir_sessao_uma(AuthConta *conta, AuthStreaming *streaming, XSessa
             encerrar_sessao(streaming, &sessao);
             return PASSO_LISTA;
         }
+        if (b & BOTAO_ABA) {
+            encerrar_sessao(streaming, &sessao);
+            return aba_trocar();
+        }
     }
 
     *preparo = segundos_desde(inicio);
@@ -2608,6 +2717,8 @@ static Passo esperar_reconexao(int tentativa, double espera) {
             return PASSO_SAIR;
         if (b & HidNpadButton_B)
             return PASSO_LISTA;
+        if (b & BOTAO_ABA)
+            return aba_trocar();
     }
 }
 
@@ -2679,6 +2790,11 @@ static bool nuvem_sessao_retomavel(AuthStreaming *streaming, XSessao *sessao) {
         detalhe[0] = '\0';
         estado = (XSessaoEstado)chamar((Chamada){.tipo = CH_SESSAO_ESTADO, .streaming = streaming, .sessao = sessao,
                                                  .detalhe = detalhe, .tam = sizeof detalhe});
+        // v0.14.1: 404 = a sessão já foi apagada (log de 02/12: ~7 min de repouso);
+        // tentar de novo só atrasava a abertura de uma nova
+        const char *erro = xapi_ultimo_erro();
+        if (estado == XSESSAO_ERRO && ((erro && strstr(erro, "404")) || strstr(detalhe, "NotFound")))
+            break;
     }
     LOG("main: sessao da nuvem depois da queda: %s%s%s", xapi_sessao_estado_texto(estado), detalhe[0] ? " - " : "",
         detalhe);
@@ -2918,6 +3034,7 @@ int main(int argc, char *argv[]) {
                     passo = conta.refresh_token ? PASSO_STREAMING : PASSO_LOGIN;
                     break;
                 case PASSO_LOGIN:
+                    abas_ativar(false); // sem conta, sem abas
                     conta_esquecer(); // outra conta pode entrar
                     foto_esquecer();
                     ui_definir_conta(NULL);
@@ -2926,6 +3043,7 @@ int main(int argc, char *argv[]) {
                     recem_logada = (passo == PASSO_STREAMING);
                     break;
                 case PASSO_STREAMING:
+                    abas_ativar(true); // v0.14.1: abas no topo de todas as telas, até no carregamento
                     auth_streaming_liberar(&streaming);
                     snprintf(streaming.gamertag, sizeof streaming.gamertag, "%s", g_gamertag);
                     passo = passo_streaming(&conta, &streaming, recem_logada, &aviso_login);
@@ -2943,9 +3061,11 @@ int main(int argc, char *argv[]) {
                     passo = passo_lista(&conta, &streaming);
                     break;
                 case PASSO_SESSAO:
+                    g_aba_trocou = false;
                     passo = passo_sessao(&conta, g_na_nuvem ? &g_nuvem : &streaming);
-                    if (g_na_nuvem && passo == PASSO_LISTA)
+                    if (g_na_nuvem && passo == PASSO_LISTA && !g_aba_trocou)
                         passo = PASSO_NUVEM; // da nuvem, "voltar" é para a lista de jogos
+                    g_aba_trocou = false;
                     break;
                 case PASSO_DIAG:
                     passo = passo_diag();
