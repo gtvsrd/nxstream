@@ -19,6 +19,7 @@
 - **v0.11.1**: carga da nuvem mais rápida (gzip, nomes no SD): 2ª abertura em 5,7 s.
 - **v0.11.4**: grava no log o motivo quando o Xbox encerra a conexão.
 - **v0.14.0**: xCloud fase X4 (experimento): depois de uma queda, tenta voltar à mesma sessão da nuvem antes de abrir uma nova.
+- **v0.15.0**: fase 5 começa pela vibração: os relatórios do Xbox (console e nuvem) viram vibração HD nos Joy-Cons ou no Pro Controller.
 - **v0.14.1**: abas Consoles | Nuvem no topo de todas as telas (carregamento, fila, conexão, erros); L/R interrompe o que estiver acontecendo e troca de aba. Log da sessão só quando o estado muda; sem novas tentativas de retomar quando a sessão da nuvem já foi apagada (404).
 - **v0.13.3**: log mais enxuto (estatísticas a cada 60 s depois do 1º minuto) e o log cheio é guardado como `NXStream.anterior.log`.
 - **v0.13.2**: aba Nuvem abre na hora com a lista salva e atualiza por trás.
@@ -80,7 +81,7 @@ Cada fase termina com um `.nro` testado no Switch antes de seguir para a próxim
 | **2c.3** | Imagem: desenhar os quadros na tela (GPU) | A tela do Xbox aparece no Switch (sem controle e sem som) | ✅ v0.7.2: imagem certa, menu e estatísticas, 8+ min sem travadas (nível de preto em teste junto com a fase 3) |
 | **3** | Controle + áudio | Jogar normalmente; teste de rajada de botões sem queda | ✅ v0.8.1: 21 min jogando, controle e botão Xbox, som até o fim, sem quedas (v0.8.2: áudio sem cortes por diferença de relógio) |
 | **4** | Reconexão completa + HOME sem pausar | Sleep/resume, queda do Wi-Fi por alguns segundos e sessão longa (1h+) sem fechar o app; apertar HOME e voltar sem perder a conexão | 🧪 v0.9.0 em teste (uso no dia a dia) |
-| **5** | Vibração, configurações (qualidade, deadzone, mapeamento), acabamento | Uso normal do dia a dia | — |
+| **5** | Vibração, configurações (qualidade, deadzone, mapeamento), acabamento | Uso normal do dia a dia | Vibração na v0.15.0 (em teste) |
 
 A fase 2 é a mais pesada e arriscada, porque junta WebRTC, criptografia e decodificação de vídeo. Por isso foi dividida em 2a, 2b e 2c.
 

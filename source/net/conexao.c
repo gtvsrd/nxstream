@@ -3,6 +3,7 @@
 #include "../core/log.h"
 #include "../media/decodificador.h"
 #include "../media/audio.h"
+#include "../input/vibracao.h"
 #include "montador.h"
 #include "cJSON.h"
 
@@ -393,8 +394,11 @@ static void ao_mensagem(int id, const char *dados, int tamanho, void *ptr) {
     unsigned long contagem = ++g_estado.msgs_recebidas[c];
     pthread_mutex_unlock(&g_trava);
 
+    Vibracao vib;
     if (c == CANAL_MESSAGE) {
         tratar_message(dados, n);
+    } else if (c == CANAL_INPUT && tamanho >= 0 && vibracao_ler((const uint8_t *)dados, (size_t)n, &vib)) {
+        vibracao_receber(&vib); // fase 5: o log mostra os primeiros (vibracao.c)
     } else if (contagem <= 10) {
         // Primeiras mensagens dos outros canais vão para o log (estudo do protocolo)
         if (c == CANAL_CONTROL)
@@ -615,6 +619,7 @@ void conexao_ler(ConexaoEstado *copia) {
 }
 
 void conexao_encerrar(void) {
+    vibracao_parar(); // fase 5: o controle não fica vibrando depois da conexão
     // Fecha a conexão antes de apagar canais e trilhas: senão os pacotes de
     // vídeo que ainda chegam não têm para onde ir (v0.4.4: ~1000 avisos
     // "dropping incoming message" no log a cada desconexão).

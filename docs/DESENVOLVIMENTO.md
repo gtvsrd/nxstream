@@ -55,6 +55,20 @@ As partes sem rede (interpretação das respostas da Microsoft e armazenamento d
 make -C tests
 ```
 
+## Testes pendentes
+
+Lista do que falta testar no Switch, em ordem de prioridade. Quando um teste é feito e o log analisado, ele sai daqui e o resultado vai para a seção da fase.
+
+| Versão | Teste | O que fazer | O que observar no log |
+|---|---|---|---|
+| v0.15.0 | Vibração no console | Jogar no Xbox de casa algo que vibre bastante (corrida, tiro, explosões), em modo portátil e com o controle separado | `vibracao: controle ...` e as primeiras linhas `vibracao: #N motores ...`; na tela, o Switch vibrando junto com o jogo e parando com o menu aberto e no HOME |
+| v0.15.0 | Vibração na nuvem | O mesmo num jogo da nuvem | Idem; a contagem `vibracao N` nas linhas de estatística |
+| v0.15.0 | Força da vibração | Comparar com o controle do Xbox, se possível | Se ficou forte ou fraca demais (vira ajuste na tela de configurações) |
+| v0.14.1 | Abas com L/R em todas as telas | Apertar L ou R na fila da nuvem, no "Abrindo a sessão" do console, numa tela de erro e na espera do Xbox ligar | `main: troca para a aba ...`; a sessão que estava abrindo é fechada (`xapi: sessao encerrada`) e o app não trava |
+| v0.14.1 | Abrir direto na aba Nuvem | Fechar o app na aba Nuvem e abrir de novo | A grade aparece sem o "Conectando ao Xbox Live..."; ao ir para Consoles, o acesso ao console é pedido nessa hora |
+| v0.14.1 | Fila da nuvem | Entrar num jogo com fila | O estado da sessão aparece no log só quando muda (ou a cada 30 s) |
+| v0.14.0 | X4: queda curta na nuvem | Durante um jogo da nuvem: (a) desligar o Wi-Fi do Switch por ~5 s; (b) pôr em repouso por ~1 min | `sessao da nuvem depois da queda: ...` e `RETOMADA` ou `nao deu para retomar` |
+
 ## Checklists de teste por fase
 
 ### Fase 0: diagnóstico
@@ -445,6 +459,10 @@ Checklist e detalhes em `docs/XCLOUD.md` (seção X0). A lista de consoles ganho
 |---|---|---|
 | Ligar o Xbox logo que a tela de espera aparecer | `o Xbox ligou (N s de espera)` poucos segundos depois de ele terminar de ligar | |
 | Ligar o Xbox e abrir o app logo em seguida | Conecta; se a 1ª sessão prender, `abrindo outra` em ~25 s | |
+
+### Fase 5: vibração (v0.15.0)
+
+O console e a nuvem mandam no canal `input` um relatório de vibração (tipo 128, 13 bytes: motores esquerdo e direito, motores dos gatilhos, duração, atraso, repetições; formato em `source/input/vibracao.h`). O NXStream converte para a vibração HD do Switch: o motor esquerdo do controle do Xbox (pesado) vai para a faixa grave (160 Hz) dos dois Joy-Cons, o direito (leve) para a aguda (320 Hz), e os gatilhos reforçam a aguda do lado correspondente. Funciona no modo portátil, com os Joy-Cons separados ou no suporte, Pro Controller e Joy-Con sozinho. Para com o menu aberto, no HOME e ao sair do jogo. Testes no PC: `tests/test_vibracao.c`. Os testes no Switch estão em [Testes pendentes](#testes-pendentes).
 
 As próximas fases recebem seus checklists aqui quando começarem.
 

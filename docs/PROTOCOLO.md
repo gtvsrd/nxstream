@@ -194,7 +194,8 @@ O keepalive (seção 2) só é aceito com a conexão aberta.
   - controle (`tipos & 2`): `u8 n`, e para cada controle 23 bytes: `u8 índice`, `u16 botões`, `s16` LX, LY, RX, RY (−32767..32767, y positivo = cima), `u16` LT, RT (0..65535), `u32 1` (little-endian) e `u32 1` (**big-endian**, como o cliente de referência grava).
   - Botões: Nexus 2, Menu 4, View 8, A 16, B 32, X 64, Y 128, cima 256, baixo 512, esquerda 1024, direita 2048, LB 4096, RB 8192, LS 16384, RS 32768.
 - O cliente de referência só envia o controle junto com metadados de quadros exibidos (`requestVideoFrameCallback` com o `rtpTimestamp`); o NXStream faz igual, com o timestamp RTP que a libdatachannel entrega em cada quadro.
-- O console manda no `input` relatórios de vibração (`tipo 128`) e as dimensões do vídeo (`tipo 16`, os 10 bytes vistos na seção 3.7: altura e largura em `u32` a partir do byte 2). Vibração fica para a fase 5.
+- O console manda no `input` relatórios de vibração (`tipo 128`) e as dimensões do vídeo (`tipo 16`, os 10 bytes vistos na seção 3.7: altura e largura em `u32` a partir do byte 2).
+- Vibração (fase 5, v0.15.0), 13 bytes little-endian: `u16 tipo = 128`, `u8 tipo de vibração` (0 = quatro motores), `u8 índice do controle`, `u8` motor esquerdo, motor direito, gatilho esquerdo, gatilho direito (0 a 100 %), `u16 duração (ms)`, `u16 atraso (ms)`, `u8 repetições`. O motor esquerdo do controle do Xbox é o pesado (baixa frequência), o direito o leve. Mesmo formato no console e na nuvem.
 
 ### 4.2 Áudio
 

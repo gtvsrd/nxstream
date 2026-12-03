@@ -6,7 +6,7 @@
 <img src="https://img.shields.io/badge/platform-Nintendo%20Switch-e60012" alt="Platform">
 <img src="https://img.shields.io/badge/language-C-blue" alt="Language">
 <img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="License">
-<img src="https://img.shields.io/badge/version-0.14.1-2bd46a" alt="Version">
+<img src="https://img.shields.io/badge/version-0.15.0-2bd46a" alt="Version">
 <img src="https://img.shields.io/badge/status-beta-orange" alt="Status">
 </p>
 
@@ -28,6 +28,7 @@ Two tabs at the top of every screen, **Consoles** and **Cloud** (*Nuvem* in the 
 - **Video:** 1280×720 at 60 fps, H.264 decoded by the Switch's hardware decoder (NVDEC) and drawn by the GPU
 - **Audio:** console sound (Opus), kept in sync with the stream
 - **Controller:** all buttons and sticks, sent at a fixed rate so bursts of input never flood the connection; Xbox (guide) button through a shortcut
+- **Rumble:** the game's vibration is played on the Switch's HD rumble (Joy-Cons, handheld or Pro Controller), on your console and in the cloud
 - **Automatic reconnection:** after sleep or a network drop, a new session is opened and the stream comes back by itself (usually 8–13 s, mostly the console waking up)
 - **HOME keeps running:** the stream stays connected while you are on the HOME menu
 - **Long sessions:** the Xbox Live access token is renewed in the background before it expires (every 4 h)
@@ -115,7 +116,7 @@ On the console list, **−** opens a WebRTC diagnostic and **X** signs out.
 | 2 | Streaming session, WebRTC connection, hardware decoding, video on screen | ✅ Done |
 | 3 | Controller and audio | ✅ Done |
 | 4 | Reconnection (sleep, network loss, token renewal) and HOME without pausing | 🧪 Testing in daily use |
-| 5 | Rumble, settings (quality, deadzone, button mapping), polish | — |
+| 5 | Rumble, settings (quality, deadzone, button mapping), polish | 🚧 Rumble done (testing); settings next |
 
 **Cloud gaming (xCloud)** — details in [docs/XCLOUD.md](docs/XCLOUD.md)
 

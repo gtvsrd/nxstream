@@ -22,10 +22,14 @@ test_input: test_input.c ../source/input/pacote_input.c
 test_montador: test_montador.c ../source/net/montador.c ../source/net/montador.h
 	$(CC) $(CFLAGS) -o $@ test_montador.c ../source/net/montador.c
 
-run: test_parse test_input test_montador
+test_vibracao: test_vibracao.c ../source/input/vibracao.c ../source/input/vibracao.h
+	$(CC) $(CFLAGS) -o $@ test_vibracao.c ../source/input/vibracao.c -lm
+
+run: test_parse test_input test_montador test_vibracao
 	./test_parse
 	./test_input
 	./test_montador
+	./test_vibracao
 
 clean:
-	rm -f test_parse test_input test_montador teste_token.json teste_token.json.tmp
+	rm -f test_parse test_input test_montador test_vibracao teste_token.json teste_token.json.tmp

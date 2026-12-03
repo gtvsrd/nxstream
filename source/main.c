@@ -33,6 +33,7 @@
 #include "media/video_tela.h"
 #include "media/audio.h"
 #include "input/controle.h"
+#include "input/vibracao.h"
 #include "ui/sobreposicao.h"
 #include "ui/tela.h"
 #include "ui/capas.h"
@@ -154,6 +155,7 @@ static void modo_texto(void) {
 // Interface gráfica. Também tira o vídeo da frente: precisa vir antes de fechar
 // a conexão, porque os quadros na tela são do decodificador.
 static void modo_ui(void) {
+    vibracao_parar(); // fase 5: fora do jogo o controle não vibra
     if (ui_ativa())
         return;
     soltar_janela();
@@ -2051,13 +2053,13 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                             "%.1f ms (max %.1f), %lu erros, %lu descartados | tela %lu pulados, %lu repetidos | "
                             "audio %lu pacotes, %lu perdidos, fila %d ms, %lu faltas, %lu cortados ms, "
                             "%lu+ %lu- blocos | rede %lu buracos, %lu recuperados, %lu fora de ordem, "
-                            "%lu quadros perdidos",
+                            "%lu quadros perdidos | vibracao %lu",
                             fps, mbps, e.quadros, e.quadros_chave,
                             e.sps_valido ? e.sps.largura : 0, e.sps_valido ? e.sps.altura : 0,
                             fps_decod, d.ms_medio, d.ms_maximo, d.erros, d.descartados, d.nao_exibidos,
                             d.repetidos, a.pacotes, a.perdidos, a.fila_ms, a.faltas, a.descartados_ms,
                             a.acelerados, a.desacelerados, e.rede.perdidos, e.rede.recuperados,
-                            e.rede.fora_de_ordem, e.rede.quadros_perdidos);
+                            e.rede.fora_de_ordem, e.rede.quadros_perdidos, vibracao_recebidos());
                     }
                 }
                 // Sem quadro-chave não há como começar a decodificar: pede ao console
@@ -2376,6 +2378,8 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                 }
                 if (agora < nexus_ate)
                     c.botoes |= XB_NEXUS;
+                // Vibração (fase 5): para com o menu aberto ou no HOME
+                vibracao_atualizar(&g_controle, !menu_aberto && g_em_foco);
                 uint8_t pacote[INPUT_TAMANHO_MAX];
                 size_t n = pacote_input_montar(pacote, ++seq_input, agora * 1000.0, metadados, num_metadados, &c);
                 conexao_enviar_input(pacote, n);
