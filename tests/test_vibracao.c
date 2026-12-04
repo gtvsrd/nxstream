@@ -60,6 +60,11 @@ int main(void) {
     assert(vibracao_nivel(&rep, 0.420, 1.0f, &n));
     assert(!vibracao_nivel(&rep, 0.460, 1.0f, &n));
     assert(!vibracao_nivel(&rep, 0.520, 1.0f, &n));
+    // Sem atraso, repetições ignoradas (a nuvem manda 2550 ms, repete 235)
+    Vibracao nuvem = {0, 20, 0, 0, 0, 2550, 0, 235};
+    assert(vibracao_nivel(&nuvem, 2.0, 1.0f, &n));
+    assert(!vibracao_nivel(&nuvem, 2.6, 1.0f, &n));
+    assert(!vibracao_nivel(&nuvem, 60.0, 1.0f, &n));
     // Tempo negativo ou escala 0: parado
     assert(!vibracao_nivel(&rep, -1.0, 1.0f, &n));
     assert(!vibracao_nivel(&rep, 0.120, 0.0f, &n));

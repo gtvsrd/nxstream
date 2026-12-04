@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+static __thread bool t_silencioso; // http_silencioso (por thread)
+void http_silencioso(bool sim) { t_silencioso = sim; }
+
 static bool g_tem_certificados = false;
 static void (*g_ao_terminar)(void) = NULL;
 
@@ -204,8 +207,9 @@ bool http_requisicao(HttpMetodo metodo, const char *url, const char *const *head
         const char *fim = strchr(inicio, '/');
         int tam = fim ? (int)(fim - inicio) : (int)strlen(inicio);
         // detalhe traz a causa do sistema (ex.: "No buffer space available")
-        LOG("http: falha ao acessar %.*s: %s (curl %d) [%s]", tam, inicio, r->erro, (int)rc,
-            detalhe[0] ? detalhe : "sem detalhe");
+        if (!t_silencioso)
+            LOG("http: falha ao acessar %.*s: %s (curl %d) [%s]", tam, inicio, r->erro, (int)rc,
+                detalhe[0] ? detalhe : "sem detalhe");
     }
 
     // O handle volta para o pool: nada pode apontar para memória desta função

@@ -31,7 +31,11 @@ bool vibracao_nivel(const Vibracao *v, double t, float escala, VibracaoNivel *s)
     if (v->duracao_ms) {
         double ciclo = (double)v->atraso_ms + v->duracao_ms;
         int k = (int)(ms / ciclo);
-        if (k > v->repeticoes)
+        // v0.15.1: sem atraso, repetir é o mesmo que seguir ligado. A nuvem manda
+        // sempre 2550 ms com 235 repetições (log de 04/12, ~17 relatórios/s): seriam
+        // 10 min ligado se o relatório de parar se perdesse. Fica só a duração.
+        int max_rep = v->atraso_ms ? v->repeticoes : 0;
+        if (k > max_rep)
             return false; // acabou
         double no_ciclo = ms - k * ciclo;
         if (no_ciclo < v->atraso_ms)

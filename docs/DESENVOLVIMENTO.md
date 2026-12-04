@@ -61,11 +61,11 @@ Lista do que falta testar no Switch, em ordem de prioridade. Quando um teste é 
 
 | Versão | Teste | O que fazer | O que observar no log |
 |---|---|---|---|
+| v0.15.1 | Internet caindo no meio do jogo | Desligar o roteador (ou o Wi-Fi do Switch) por 1 a 2 min durante um jogo, na nuvem e no console | Tela "O Switch está sem internet" com o tempo correndo; `main: sem internet ...` e `main: a internet voltou depois de N s`; na nuvem, `sessao da nuvem depois da queda: ...` só depois da internet voltar, e o jogo volta sozinho |
 | v0.15.0 | Vibração no console | Jogar no Xbox de casa algo que vibre bastante (corrida, tiro, explosões), em modo portátil e com o controle separado | `vibracao: controle ...` e as primeiras linhas `vibracao: #N motores ...`; na tela, o Switch vibrando junto com o jogo e parando com o menu aberto e no HOME |
-| v0.15.0 | Vibração na nuvem | O mesmo num jogo da nuvem | Idem; a contagem `vibracao N` nas linhas de estatística |
+| v0.15.0 | Vibração na nuvem | Os relatórios chegam (log de 04/12: ~17 por segundo, Gears of War: E-Day, modo portátil). Falta só confirmar que o Switch vibra junto com o jogo | A contagem `vibracao N` nas linhas de estatística |
 | v0.15.0 | Força da vibração | Comparar com o controle do Xbox, se possível | Se ficou forte ou fraca demais (vira ajuste na tela de configurações) |
 | v0.14.1 | Abas com L/R em todas as telas | Apertar L ou R na fila da nuvem, no "Abrindo a sessão" do console, numa tela de erro e na espera do Xbox ligar | `main: troca para a aba ...`; a sessão que estava abrindo é fechada (`xapi: sessao encerrada`) e o app não trava |
-| v0.14.1 | Abrir direto na aba Nuvem | Fechar o app na aba Nuvem e abrir de novo | A grade aparece sem o "Conectando ao Xbox Live..."; ao ir para Consoles, o acesso ao console é pedido nessa hora |
 | v0.14.1 | Fila da nuvem | Entrar num jogo com fila | O estado da sessão aparece no log só quando muda (ou a cada 30 s) |
 | v0.14.0 | X4: queda curta na nuvem | Durante um jogo da nuvem: (a) desligar o Wi-Fi do Switch por ~5 s; (b) pôr em repouso por ~1 min | `sessao da nuvem depois da queda: ...` e `RETOMADA` ou `nao deu para retomar` |
 
@@ -463,6 +463,10 @@ Checklist e detalhes em `docs/XCLOUD.md` (seção X0). A lista de consoles ganho
 ### Fase 5: vibração (v0.15.0)
 
 O console e a nuvem mandam no canal `input` um relatório de vibração (tipo 128, 13 bytes: motores esquerdo e direito, motores dos gatilhos, duração, atraso, repetições; formato em `source/input/vibracao.h`). O NXStream converte para a vibração HD do Switch: o motor esquerdo do controle do Xbox (pesado) vai para a faixa grave (160 Hz) dos dois Joy-Cons, o direito (leve) para a aguda (320 Hz), e os gatilhos reforçam a aguda do lado correspondente. Funciona no modo portátil, com os Joy-Cons separados ou no suporte, Pro Controller e Joy-Con sozinho. Para com o menu aberto, no HOME e ao sair do jogo. Testes no PC: `tests/test_vibracao.c`. Os testes no Switch estão em [Testes pendentes](#testes-pendentes).
+
+**Log de 04/12 (v0.15.0, nuvem).** A nuvem manda ~17 relatórios de vibração por segundo, sempre com duração 2550 ms, atraso 0 e 235 repetições; só os motores mudam (o 1º veio zerado, os seguintes com o motor esquerdo entre 17 e 20 %). A v0.15.1 ignora as repetições quando não há atraso: se o relatório de parar se perdesse, o controle ficaria 10 min vibrando; agora fica no máximo 2,5 s. Abrindo direto na aba Nuvem, o acesso ao console não foi pedido (v0.14.1 confirmada).
+
+**Queda da internet (mesmo log).** No meio do jogo da nuvem a internet caiu por ~7 min (o Switch voltou com outro IP: o roteador reiniciou). As 5 tentativas de reconexão se esgotaram em 15 s ("Couldn't resolve host") e o erro dizia "Não foi possível reconectar ao console". A v0.15.1 separa as mensagens da nuvem e do console e, quando a falha é de rede, espera a internet voltar (teste a cada 3 s, até 10 min) com a tela "O Switch está sem internet"; quando ela volta, tenta retomar o jogo da nuvem e, se não der, abre uma sessão nova sozinha.
 
 As próximas fases recebem seus checklists aqui quando começarem.
 

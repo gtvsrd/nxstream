@@ -41,7 +41,8 @@ bool vibracao_ler(const uint8_t *dados, size_t tam, Vibracao *saida);
 
 // Intensidades t segundos depois de o relatório chegar. Duração 0 = segue até o
 // próximo relatório. Com atraso e repetições: o motor liga depois do atraso, fica
-// "duração" ligado, e o ciclo (atraso + duração) se repete mais "repetições" vezes.
+// "duração" ligado, e o ciclo (atraso + duração) se repete mais "repetições" vezes
+// (sem atraso, as repetições são ignoradas: o motor fica só "duração" ligado).
 // escala: multiplicador da intensidade (1 = normal). Falso = tudo parado.
 bool vibracao_nivel(const Vibracao *v, double t, float escala, VibracaoNivel *saida);
 

@@ -6,7 +6,7 @@
 <img src="https://img.shields.io/badge/platform-Nintendo%20Switch-e60012" alt="Platform">
 <img src="https://img.shields.io/badge/language-C-blue" alt="Language">
 <img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="License">
-<img src="https://img.shields.io/badge/version-0.15.0-2bd46a" alt="Version">
+<img src="https://img.shields.io/badge/version-0.15.1-2bd46a" alt="Version">
 <img src="https://img.shields.io/badge/status-beta-orange" alt="Status">
 </p>
 
@@ -29,7 +29,7 @@ Two tabs at the top of every screen, **Consoles** and **Cloud** (*Nuvem* in the 
 - **Audio:** console sound (Opus), kept in sync with the stream
 - **Controller:** all buttons and sticks, sent at a fixed rate so bursts of input never flood the connection; Xbox (guide) button through a shortcut
 - **Rumble:** the game's vibration is played on the Switch's HD rumble (Joy-Cons, handheld or Pro Controller), on your console and in the cloud
-- **Automatic reconnection:** after sleep or a network drop, a new session is opened and the stream comes back by itself (usually 8–13 s, mostly the console waking up)
+- **Automatic reconnection:** after sleep or a network drop, a new session is opened and the stream comes back by itself (usually 8–13 s, mostly the console waking up). If the internet itself goes down, the app waits for it to come back (up to 10 minutes) and reconnects on its own
 - **HOME keeps running:** the stream stays connected while you are on the HOME menu
 - **Long sessions:** the Xbox Live access token is renewed in the background before it expires (every 4 h)
 - **Simple interface** in Brazilian Portuguese, with the Switch's own font: animated connection screen, console list with your gamertag and profile picture, in-game menu and a statistics card with a live bitrate graph

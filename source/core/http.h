@@ -33,5 +33,9 @@ void http_descartar_conexoes(void);
 // O app usa para descontar o tempo de rede do detector de suspensão.
 void http_definir_ao_terminar(void (*funcao)(void));
 
+// Na thread atual, as falhas de transporte não vão para o log (o teste de
+// internet roda a cada poucos segundos enquanto o Switch está sem rede).
+void http_silencioso(bool sim);
+
 // Codifica um texto para uso em formulário/URL. Liberar com free().
 char *http_codificar(const char *texto);

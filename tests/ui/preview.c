@@ -53,8 +53,13 @@ int main(int argc, char **argv) {
     ui_renderizar(px, UI_LARGURA, 0.3); salvar("11_ligue_o_xbox");
 
     ui_definir_abas(1);
-    ui_status("Hades II", "Na fila para jogar", "Xbox Cloud Gaming · 48 s\nEspera estimada: 9 min", "B=Cancelar");
+    ui_status("Abrindo Hades II", "Na fila para jogar", "Xbox Cloud Gaming · 48 s\nEspera estimada: 9 min", "B=Cancelar");
     ui_renderizar(px, UI_LARGURA, 0.7); salvar("12_fila_nuvem");
+
+    ui_status("Voltando para Gears of War: E-Day", "O Switch está sem internet",
+              "Assim que a internet voltar, o app tenta voltar ao jogo na nuvem.\nSem conexão há 1 min 07 s",
+              "B=Voltar para a lista|+=Fechar");
+    ui_renderizar(px, UI_LARGURA, 0.4); salvar("13_sem_internet");
     ui_definir_abas(-1);
 
     ui_definir_conta(NULL); // no login ainda não há conta (nem abas)

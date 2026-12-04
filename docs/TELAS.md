@@ -14,6 +14,8 @@ Desde a v0.14.1 as abas **Consoles | Nuvem** ficam no topo de todas as telas dep
 | **Conectando.** Logo pulsando, nome do console e o estado da sessão ("Preparando o console", "Autorizando acesso"...). B cancela e volta para a lista. | **Reconectando.** Aparece na hora em que a conexão cai ou o Switch acorda. Uma sessão nova é aberta sozinha. |
 | ![Fila da nuvem](telas/12_fila_nuvem.png) | ![Erro](telas/4_erro.png) |
 | **Fila da nuvem.** Tempo na fila e a espera estimada pelo servidor; L/R desiste da fila e troca de aba. | **Erro.** Também com as abas: dá para ir à outra aba direto do erro. |
+| ![Sem internet](telas/13_sem_internet.png) | |
+| **Sem internet.** A conexão caiu no meio do jogo: o app espera a internet voltar (até 10 min) e reconecta sozinho. Na nuvem o texto fala em voltar ao jogo; no console, em reconectar ao console. | |
 
 ## Xbox desligado
 

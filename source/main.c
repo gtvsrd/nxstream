@@ -442,7 +442,7 @@ static const char *endereco_curto(const char *url) {
 typedef enum {
     CH_RENOVAR, CH_STREAMING, CH_LISTAR, CH_SESSAO_INICIAR, CH_SESSAO_ESTADO, CH_TOKEN_CONSOLE,
     CH_SESSAO_CONECTAR, CH_ENVIAR_SDP, CH_RECEBER_SDP, CH_ENVIAR_ICE, CH_RECEBER_ICE, CH_OBTER_NOVO,
-    CH_NUVEM_ACESSO, CH_NUVEM_LISTAR, CH_TEMPO_ESPERA, CH_SESSOES_ATIVAS,
+    CH_NUVEM_ACESSO, CH_NUVEM_LISTAR, CH_TEMPO_ESPERA, CH_SESSOES_ATIVAS, CH_INTERNET,
 } TipoChamada;
 
 static AuthStatus obter_streaming_novo(AuthConta *conta, AuthStreaming *novo);
@@ -483,6 +483,14 @@ static void chamada_executar(Chamada *c) {
         case CH_NUVEM_LISTAR:    c->r = xnuvem_listar(c->streaming, (XTitulos *)c->saida); break;
         case CH_TEMPO_ESPERA:    c->r = xapi_tempo_espera(c->streaming, c->texto); break;
         case CH_SESSOES_ATIVAS:  c->r = xapi_sessoes_ativas(c->streaming); break;
+        case CH_INTERNET: { // v0.15.1: qualquer resposta do servidor (até 404) = há internet
+            HttpResposta r = {0};
+            http_silencioso(true);
+            c->r = http_requisicao(HTTP_GET, c->texto, NULL, NULL, &r);
+            http_silencioso(false);
+            http_resposta_liberar(&r);
+            break;
+        }
     }
 }
 
@@ -1570,8 +1578,11 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
 // Espera do Xbox ser ligado (esperar_xbox_ligar, v0.12.4)
 static double g_espera_desde = -1;  // início da espera (segundos_desde(0)); -1 = sem espera
 
+static char g_ultima_falha[256]; // motivo da última falha na reconexão (v0.15.1)
+
 static Passo erro_sessao(const char *titulo, const char *detalhe) {
     g_espera_desde = -1; // um erro de verdade encerra a espera
+    snprintf(g_ultima_falha, sizeof g_ultima_falha, "%s", detalhe ? detalhe : "");
     if (detalhe && strstr(detalhe, "HTTP 401"))
         g_forcar_renovacao = true; // token recusado: renova antes da próxima tentativa
     if (g_reconectando) { // fase 4: durante a reconexão, a falha vira nova tentativa
@@ -1785,7 +1796,10 @@ typedef enum { ET_OFERTA, ET_RESPOSTA, ET_CANDIDATOS, ET_CONECTANDO, ET_CONECTAD
 // Título das telas de conexão: "Conectando a XBOX" ou "Reconectando a XBOX"
 static const char *titulo_conexao(void) {
     static char t[96];
-    snprintf(t, sizeof t, "%s a %s", g_reconectando ? "Reconectando" : "Conectando", g_console.nome);
+    if (g_na_nuvem) // v0.15.1: "Reconectando a <jogo>" não fazia sentido na nuvem
+        snprintf(t, sizeof t, "%s %s", g_reconectando ? "Voltando para" : "Abrindo", g_console.nome);
+    else
+        snprintf(t, sizeof t, "%s a %s", g_reconectando ? "Reconectando" : "Conectando", g_console.nome);
     return t;
 }
 
@@ -1799,8 +1813,30 @@ static void mostrar_conexao(const char *status, const char *detalhe, const char 
     }
 }
 
+// v0.15.1: na nuvem, as mensagens da conexão não falam em console nem em "mesma
+// rede" (o servidor fica na Microsoft)
+static const char *para_nuvem(const char *t, char *buf, size_t tam) {
+    if (!g_na_nuvem || !t)
+        return t;
+    if (strstr(t, "mesma rede"))
+        return "Confira a internet do Switch e tente de novo.";
+    static const char *de[] = {"O console", "do console", "com o console"};
+    static const char *para[] = {"O servidor da nuvem", "do servidor da nuvem", "com a nuvem"};
+    for (int i = 0; i < 3; i++) {
+        const char *p = strstr(t, de[i]);
+        if (p) {
+            snprintf(buf, tam, "%.*s%s%s", (int)(p - t), t, para[i], p + strlen(de[i]));
+            return buf;
+        }
+    }
+    return t;
+}
+
 static Passo falha_conexao(const AuthStreaming *s, const XSessao *sessao,
                            const char *titulo, const char *detalhe) {
+    char b1[160], b2[200];
+    titulo = para_nuvem(titulo, b1, sizeof b1);
+    detalhe = para_nuvem(detalhe, b2, sizeof b2);
     LOG("main: conexao: %s %s", titulo, detalhe ? detalhe : "");
     modo_ui();
     conexao_encerrar();
@@ -1819,8 +1855,10 @@ static Passo cair_para_reconexao(const char *motivo, bool repouso) {
     // parado na tela até a sessão nova começar (até ~5 s ao voltar do repouso)
     modo_ui();
     g_reconectando = true;
-    mostrar_conexao(repouso ? "Voltando do repouso" : "A conexão caiu", "Abrindo uma sessão nova com o console",
-                    NULL);
+    // v0.15.1: na nuvem não há console (log de 04/12: a queda da internet no meio
+    // de um jogo da nuvem falava em reconectar ao console)
+    mostrar_conexao(repouso ? "Voltando do repouso" : "A conexão caiu",
+                    g_na_nuvem ? "Tentando voltar ao jogo na nuvem" : "Abrindo uma sessão nova com o console", NULL);
     mostrar_agora();
     conexao_encerrar();
     return PASSO_RECONECTAR;
@@ -2198,13 +2236,14 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
             // Antes do vídeo: tela de conexão com o símbolo pulsando
             static const char *nomes[] = {"Preparando a conexão", "Aguardando o console",
                                           "Trocando endereços de rede", "Conectando", "Abrindo o vídeo"};
+            const char *nome_etapa = etapa == 1 && g_na_nuvem ? "Aguardando o servidor" : nomes[etapa];
             char detalhe[160];
             int n = snprintf(detalhe, sizeof detalhe, "Etapa %d de 5", (int)etapa + 1);
             if (tentativa > 1)
                 n += snprintf(detalhe + n, sizeof detalhe - n, " · tentativa %d de 5", tentativa);
             if (video_erro[0])
                 snprintf(detalhe + n, sizeof detalhe - n, "\nErro na tela: %s", video_erro);
-            mostrar_conexao(nomes[etapa], detalhe, "B=Desconectar|+=Fechar");
+            mostrar_conexao(nome_etapa, detalhe, "B=Desconectar|+=Fechar");
         }
         if (redesenhar && em_video && mostrar_estatisticas) {
             // Cartão gráfico (v0.10.6); antes era uma tela inteira de texto
@@ -2620,6 +2659,8 @@ static Passo abrir_sessao_uma(AuthConta *conta, AuthStreaming *streaming, XSessa
             if (estado == XSESSAO_AGUARDA_LOGIN) {
                 if (tentativas_connect >= SESSAO_MAX_CONNECT) {
                     encerrar_sessao(streaming, &sessao);
+                    if (g_na_nuvem)
+                        return erro_sessao("A nuvem não aceitou o login.", "Tente de novo em alguns instantes.");
                     return erro_sessao("O console nao aceitou o login.",
                                        "Confira se e a mesma conta configurada no Xbox.");
                 }
@@ -2627,14 +2668,17 @@ static Passo abrir_sessao_uma(AuthConta *conta, AuthStreaming *streaming, XSessa
                 char *token = NULL;
                 if (chamar((Chamada){.tipo = CH_TOKEN_CONSOLE, .conta = conta, .saida = &token}) != AUTH_OK) {
                     encerrar_sessao(streaming, &sessao);
-                    return erro_sessao("Nao foi possivel autorizar o acesso ao console.", auth_ultimo_erro());
+                    return erro_sessao(g_na_nuvem ? "Não foi possível autorizar o acesso à nuvem."
+                                                  : "Nao foi possivel autorizar o acesso ao console.",
+                                       auth_ultimo_erro());
                 }
                 bool ok = chamar((Chamada){.tipo = CH_SESSAO_CONECTAR, .streaming = streaming, .sessao = &sessao,
                                            .texto = token});
                 free(token);
                 if (!ok) {
                     encerrar_sessao(streaming, &sessao);
-                    return erro_sessao("O console recusou o login.", xapi_ultimo_erro());
+                    return erro_sessao(g_na_nuvem ? "A nuvem recusou o login." : "O console recusou o login.",
+                                       xapi_ultimo_erro());
                 }
             }
         }
@@ -2715,6 +2759,84 @@ static Passo esperar_reconexao(int tentativa, double espera) {
             snprintf(detalhe, sizeof detalhe, "Tentativa %d de %d", tentativa, RECONEXAO_TENTATIVAS);
             g_reconectando = true;
             mostrar_conexao(status, detalhe, "B=Voltar para a lista");
+        }
+        u64 b = quadro(&fechar);
+        if (fechar)
+            return PASSO_SAIR;
+        if (b & HidNpadButton_B)
+            return PASSO_LISTA;
+        if (b & BOTAO_ABA)
+            return aba_trocar();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sem internet (v0.15.1). No log de 04/12 a internet caiu no meio de um jogo da
+// nuvem por ~7 min (o roteador reiniciou; o Switch voltou com outro IP). As 5
+// tentativas de reconexão se esgotaram em 15 s, todas com "Couldn't resolve host",
+// e a tela de erro falava em reconectar ao console. Agora, se a falha é de rede,
+// o app espera a internet voltar (até 10 min) e então reconecta sozinho.
+// ---------------------------------------------------------------------------
+#define INTERNET_ESPERA_MAX_S 600
+#define INTERNET_INTERVALO_S  3
+
+static bool falha_de_rede(const char *detalhe) {
+    return detalhe && strstr(detalhe, "Sem conexao com o servico");
+}
+
+static bool internet_ok(const AuthStreaming *s) {
+    if (!s || !s->base_uri[0])
+        return true; // sem como testar: segue como antes
+    return chamar((Chamada){.tipo = CH_INTERNET, .texto = s->base_uri}) != 0;
+}
+
+static void mostrar_sem_internet(double passou) {
+    char detalhe[200];
+    int seg = (int)passou;
+    char tempo[32];
+    if (seg < 60)
+        snprintf(tempo, sizeof tempo, "%d s", seg);
+    else
+        snprintf(tempo, sizeof tempo, "%d min %02d s", seg / 60, seg % 60);
+    snprintf(detalhe, sizeof detalhe, "%s\nSem conexão há %s",
+             g_na_nuvem ? "Assim que a internet voltar, o app tenta voltar ao jogo na nuvem."
+                        : "Assim que a internet voltar, o app reconecta ao console.",
+             tempo);
+    g_reconectando = true;
+    mostrar_conexao("O Switch está sem internet", detalhe, "B=Voltar para a lista|+=Fechar");
+}
+
+// Retorna PASSO_RECONECTAR quando a internet voltar; ou lista/aba/sair/erro.
+static Passo esperar_internet(const AuthStreaming *s) {
+    LOG("main: sem internet (%s); esperando a conexao voltar", g_ultima_falha[0] ? g_ultima_falha : "teste falhou");
+    u64 inicio = armGetSystemTick();
+    double proximo_teste = INTERNET_INTERVALO_S;
+    int ultimo = -1;
+    bool fechar = false;
+    for (;;) {
+        double passou = segundos_desde(inicio);
+        if ((int)passou != ultimo) {
+            ultimo = (int)passou;
+            mostrar_sem_internet(passou);
+        }
+        if (passou >= proximo_teste) {
+            bool ok = internet_ok(s);
+            passou = segundos_desde(inicio);
+            if (ok) {
+                LOG("main: a internet voltou depois de %.0f s", passou);
+                http_descartar_conexoes(); // o Switch pode ter voltado com outro IP
+                g_ultima_falha[0] = 0;
+                return PASSO_RECONECTAR;
+            }
+            if (passou >= INTERNET_ESPERA_MAX_S) {
+                LOG("main: a internet nao voltou em %d min", INTERNET_ESPERA_MAX_S / 60);
+                g_reconectando = false;
+                return erro_sessao("O Switch continua sem internet.",
+                                   g_na_nuvem ? "A conexão não voltou em 10 minutos. Confira o Wi-Fi e tente de "
+                                                "novo: o jogo na nuvem abre outra vez, a partir do último salvamento."
+                                              : "A conexão não voltou em 10 minutos. Confira o Wi-Fi e tente de novo.");
+            }
+            proximo_teste = passou + INTERNET_INTERVALO_S;
         }
         u64 b = quadro(&fechar);
         if (fechar)
@@ -2852,6 +2974,16 @@ static Passo passo_sessao(AuthConta *conta, AuthStreaming *streaming) {
                 quadro(&fechar);
         }
         keepalive_esperar();
+        // v0.15.1: sem internet, espera ela voltar antes de retomar ou abrir outra
+        // sessão (a sessão antiga ainda pode estar viva quando a rede voltar)
+        g_ultima_falha[0] = 0;
+        if (!internet_ok(streaming)) {
+            p = esperar_internet(streaming);
+            if (p != PASSO_RECONECTAR) {
+                g_reconectando = false;
+                return p;
+            }
+        }
         garantir_streaming(conta, streaming);
         // Fase X4: na nuvem, uma sessão nova recomeça o jogo. Antes de fechar a
         // antiga, tenta uma conexão nova nela (uma vez por queda).
@@ -2869,7 +3001,11 @@ static Passo passo_sessao(AuthConta *conta, AuthStreaming *streaming) {
             tentativa++;
             if (tentativa > RECONEXAO_TENTATIVAS) {
                 g_reconectando = false;
-                return erro_sessao("Nao foi possivel reconectar ao console.",
+                if (g_na_nuvem) // v0.15.1: mensagem própria da nuvem (log de 04/12)
+                    return erro_sessao("Não foi possível voltar ao jogo na nuvem.",
+                                       "Confira a internet do Switch e tente de novo: o jogo abre outra vez, a "
+                                       "partir do último salvamento.");
+                return erro_sessao("Não foi possível reconectar ao console.",
                                    "Confira o Wi-Fi do Switch e se o Xbox continua ligado ou em repouso.");
             }
             // 1ª tentativa na hora; depois 1, 2, 4, 8 s
@@ -2890,6 +3026,15 @@ static Passo passo_sessao(AuthConta *conta, AuthStreaming *streaming) {
             if (p != PASSO_RECONECTAR) {
                 g_reconectando = false;
                 return p;
+            }
+            // v0.15.1: falha de rede não gasta tentativa; espera a internet voltar
+            if (falha_de_rede(g_ultima_falha) && !internet_ok(streaming)) {
+                p = esperar_internet(streaming);
+                if (p != PASSO_RECONECTAR) {
+                    g_reconectando = false;
+                    return p;
+                }
+                tentativa = 0;
             }
         }
         LOG("main: sessao nova pronta para a reconexao (tentativa %d)", tentativa);
