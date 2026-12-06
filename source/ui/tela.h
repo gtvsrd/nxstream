@@ -55,8 +55,9 @@ void ui_definir_conta(const char *gamertag);
 #define UI_FOTO 34
 void ui_definir_foto(const uint32_t *px);
 
-// Abas "Consoles" e "Nuvem" no cabeçalho (v0.13.0), com os botões L e R.
-// 0 = Consoles, 1 = Nuvem, -1 = sem abas. Só aparecem na lista e na nuvem.
+// Abas no cabeçalho, com os botões L e R: 0 = Consoles, 1 = Nuvem,
+// 2 = Configurações, 3 = Perfil (v0.16.1), -1 = sem abas (login).
+#define UI_ABAS 4 // Consoles, Nuvem, Configurações, Perfil (v0.16.1)
 void ui_definir_abas(int ativa);
 
 // --- Jogos na nuvem (v0.13.0): faixa de recentes + grade de capas -----------
@@ -94,10 +95,10 @@ uint32_t *ui_decodificar_capa(const uint8_t *dados, size_t tam, int w, int h);
 void ui_menu_video(uint32_t *pixels, int passo, const char *titulo, const char *subtitulo,
                    const char *const *itens, int total, int selecionado, const char *rodape);
 
-// Configurações (fase 5, v0.16.0): cartão com uma linha por ajuste (nome à
-// esquerda, valor com setas à direita) e a explicação do ajuste selecionado.
-// Fora do jogo, ui_definir_ajustes() o põe por cima da tela atual (NULL fecha);
-// no jogo, a sobreposição chama ui_ajustes_cartao().
+// Configurações (fase 5): uma linha por ajuste (nome à esquerda, valor com
+// setas à direita) e a explicação do ajuste selecionado. Fora do jogo é a aba
+// Configurações (ui_ajustes, v0.16.1); no jogo, um cartão por cima do vídeo
+// (a sobreposição chama ui_ajustes_cartao).
 #define UI_AJUSTES_MAX 6
 typedef struct {
     char nome[48];
@@ -110,10 +111,25 @@ typedef struct {
     char     ajuda[220];
     char     rodape[96];
 } UiAjustes;
-void ui_definir_ajustes(const UiAjustes *a);
+void ui_ajustes(const UiAjustes *a);
 void ui_ajustes_cartao(uint32_t *pixels, int passo, const UiAjustes *a);
-// "ZR Configurações" no canto de baixo à esquerda (depois do login)
-void ui_definir_dica_ajustes(bool sim);
+
+// Perfil (v0.16.1): foto grande, gamertag, gamerscore, informações da conta e
+// os jogados recentemente na nuvem em capas maiores
+#define UI_FOTO_GRANDE 128
+#define UI_PERFIL_CAPAS 6
+typedef struct {
+    char gamertag[64];
+    char gamerscore[32];          // "" = ainda não veio
+    char info[2][2][96];          // [coluna][0 = rótulo, 1 = valor]
+    char rotulo[160];             // "Jogados recentemente na nuvem · <jogo>"
+    UiCartao cartoes[UI_PERFIL_CAPAS];
+    int  n_cartoes;
+    char aviso[160];              // no lugar das capas (carregando, nenhum)
+} UiPerfil;
+void ui_perfil(const UiPerfil *p, const char *rodape);
+// Foto RGBA UI_FOTO_GRANDE x UI_FOTO_GRANDE para o perfil (NULL = a inicial)
+void ui_definir_foto_grande(const uint32_t *px);
 
 // Estatísticas por cima do vídeo (v0.10.6): cartão no canto de cima à esquerda.
 #define UI_HIST 60

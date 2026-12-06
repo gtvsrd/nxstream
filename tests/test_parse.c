@@ -496,6 +496,12 @@ static void teste_foto(void) {
     CHECAR(!auth_parse_foto("{\"profileUsers\":[{\"settings\":[{\"id\":\"GameDisplayPicRaw\",\"value\":\"http://x\"}]}]}",
                             url, sizeof url));
     CHECAR(!auth_parse_foto("<html>", url, sizeof url));
+    CHECAR(auth_parse_gamerscore("{\"profileUsers\":[{\"settings\":[{\"id\":\"GameDisplayPicRaw\",\"value\":\"https://x\"},"
+                                 "{\"id\":\"Gamerscore\",\"value\":\"12345\"}]}]}") == 12345);
+    CHECAR(auth_parse_gamerscore("{\"profileUsers\":[{\"settings\":[{\"id\":\"Gamerscore\",\"value\":\"0\"}]}]}") == 0);
+    CHECAR(auth_parse_gamerscore("{\"profileUsers\":[{\"settings\":[{\"id\":\"Gamerscore\",\"value\":\"abc\"}]}]}") == -1);
+    CHECAR(auth_parse_gamerscore("{\"profileUsers\":[{\"settings\":[]}]}") == -1);
+    CHECAR(auth_parse_gamerscore(NULL) == -1);
 }
 
 int main(void) {

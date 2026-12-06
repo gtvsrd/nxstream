@@ -56,7 +56,8 @@ AuthStatus auth_streaming(const AuthConta *conta, AuthStreaming *streaming);
 AuthStatus auth_nuvem(const AuthConta *conta, AuthStreaming *nuvem);
 // Foto do perfil (gamerpic, v0.13.1): URL da imagem em `url`. Opcional: falha
 // não atrapalha nada (a tela mostra a inicial da gamertag).
-AuthStatus auth_foto_perfil(const AuthConta *conta, char *url, int tam);
+// Foto e gamerscore (v0.16.1; -1 se não veio)
+AuthStatus auth_foto_perfil(const AuthConta *conta, char *url, int tam, long *gamerscore);
 // Token de transferência que o console pede em /connect (estado ReadyToConnect).
 // Não altera o refresh token salvo. *token deve ser liberado com free().
 AuthStatus auth_token_console(const AuthConta *conta, char **token);
@@ -78,6 +79,7 @@ AuthStatus auth_parse_token(long status, const char *json, AuthConta *conta);
 char      *auth_parse_xbl_token(const char *json, char *gamertag, int tam_gamertag);
 bool       auth_parse_xbl_uhs(const char *json, char *uhs, int tam);   // DisplayClaims.xui[0].uhs
 bool       auth_parse_foto(const char *json, char *url, int tam);      // GameDisplayPicRaw
+long       auth_parse_gamerscore(const char *json);                    // Gamerscore; -1 = não veio
 bool       auth_parse_streaming(const char *json, AuthStreaming *streaming);
 const char *auth_descrever_xerr(long long xerr);
 char      *auth_parse_token_console(long status, const char *json);

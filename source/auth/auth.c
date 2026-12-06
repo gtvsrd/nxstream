@@ -426,8 +426,10 @@ AuthStatus auth_token_console(const AuthConta *conta, char **token) {
 // ---------------------------------------------------------------------------
 // 3f. Foto do perfil (v0.13.1): XSTS do Xbox Live comum + profile.xboxlive.com
 // ---------------------------------------------------------------------------
-AuthStatus auth_foto_perfil(const AuthConta *conta, char *url, int tam) {
+AuthStatus auth_foto_perfil(const AuthConta *conta, char *url, int tam, long *gamerscore) {
     url[0] = '\0';
+    if (gamerscore)
+        *gamerscore = -1;
     HttpResposta r;
     char *user_token = NULL, *xsts = NULL, uhs[32] = "";
 
@@ -484,7 +486,11 @@ AuthStatus auth_foto_perfil(const AuthConta *conta, char *url, int tam) {
     bool ok = http_requisicao(HTTP_GET, XBL_URL_PERFIL_FOTO, headers, NULL, &r);
     free(autorizacao);
     AuthStatus st = !ok ? AUTH_ERRO_REDE : (r.status == 200 && auth_parse_foto(r.corpo, url, tam)) ? AUTH_OK : AUTH_ERRO;
-    LOG("auth: foto do perfil %s (HTTP %ld)", st == AUTH_OK ? "encontrada" : "nao veio", r.status);
+    long gs = ok && r.status == 200 ? auth_parse_gamerscore(r.corpo) : -1;
+    if (gamerscore)
+        *gamerscore = gs;
+    LOG("auth: foto do perfil %s, gamerscore %s (HTTP %ld)", st == AUTH_OK ? "encontrada" : "nao veio",
+        gs >= 0 ? "sim" : "nao", r.status);
     http_resposta_liberar(&r);
     return st;
 }

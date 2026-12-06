@@ -50,7 +50,7 @@
 #define COR_FIM     "\x1b[0m"
 
 typedef enum { PASSO_INICIO, PASSO_LOGIN, PASSO_STREAMING, PASSO_LISTA, PASSO_SESSAO, PASSO_DIAG, PASSO_SAIR,
-               PASSO_RECONECTAR, PASSO_NUVEM } Passo; // PASSO_RECONECTAR: só entre passo_conectar e passo_sessao
+               PASSO_RECONECTAR, PASSO_NUVEM, PASSO_AJUSTES, PASSO_PERFIL } Passo; // PASSO_RECONECTAR: só entre passo_conectar e passo_sessao
 
 static PadState g_controle;
 static u64 g_tick_anterior;
@@ -71,6 +71,8 @@ static bool g_chegou_a_conectar = false; // esta tentativa chegou a conectar (ze
 static bool g_forcar_renovacao = false;  // o servidor respondeu 401: renovar o gsToken antes da próxima chamada
 static u64 g_tick_queda = 0;            // quando a conexão caiu (para medir a reconexão inteira)
 static char g_gamertag[64] = "";        // nome da conta, para o cabeçalho e para não pedir de novo
+static long g_gamerscore = -1;          // v0.16.1: aba Perfil (-1 = ainda não veio)
+static void conta_salvar(void);
 static AuthConta *g_conta = NULL;        // conta, para renovar o acesso durante o streaming
 #define LIMITE_SUSPENSAO_S 1.5               // quadro parado por mais que isso = suspensão
 
@@ -181,8 +183,10 @@ static void mostrar_agora(void) {
 // app, uma thread busca a atual (auth_foto_perfil + a imagem em 64x64), grava
 // no SD e entrega pronta para o quadro seguinte trocar.
 // ---------------------------------------------------------------------------
-static uint32_t *g_foto_px;                 // a que está na tela (só a thread principal mexe)
-static uint32_t *volatile g_foto_nova;      // entregue pela thread
+static uint32_t *g_foto_px, *g_foto_grande_px; // as que estão na tela (só a thread principal mexe)
+static uint32_t *volatile g_foto_nova;          // entregues pela thread
+static uint32_t *volatile g_foto_grande_nova;
+static volatile long g_gamerscore_novo = -2;    // -2 = nada novo
 static bool g_foto_buscada;
 
 static uint32_t *foto_decodificar(const uint8_t *dados, size_t tam) {
@@ -195,6 +199,12 @@ static void foto_aplicar(uint32_t *px) {
     g_foto_px = px;
 }
 
+static void foto_grande_aplicar(uint32_t *px) { // v0.16.1: aba Perfil
+    ui_definir_foto_grande(px);
+    free(g_foto_grande_px);
+    g_foto_grande_px = px;
+}
+
 static void foto_carregar_sd(void) {
     FILE *f = fopen(NX_ARQ_FOTO, "rb");
     if (!f)
@@ -205,10 +215,14 @@ static void foto_carregar_sd(void) {
     uint32_t *px = n ? foto_decodificar(dados, n) : NULL;
     if (px)
         foto_aplicar(px);
+    px = n ? ui_decodificar_capa(dados, n, UI_FOTO_GRANDE, UI_FOTO_GRANDE) : NULL;
+    if (px)
+        foto_grande_aplicar(px);
 }
 
 static void foto_esquecer(void) {
     foto_aplicar(NULL);
+    foto_grande_aplicar(NULL);
     remove(NX_ARQ_FOTO);
     g_foto_buscada = false;
 }
@@ -216,12 +230,20 @@ static void foto_esquecer(void) {
 static void *thread_foto(void *arg) {
     AuthConta *copia = arg; // cópia só do access token: a principal pode renovar a conta
     char url[600];
-    if (auth_foto_perfil(copia, url, sizeof url) == AUTH_OK) {
+    long gs = -1;
+    AuthStatus st = auth_foto_perfil(copia, url, sizeof url, &gs);
+    if (gs >= 0)
+        __atomic_store_n(&g_gamerscore_novo, gs, __ATOMIC_RELEASE);
+    if (st == AUTH_OK) {
         char u[640];
-        snprintf(u, sizeof u, "%s&w=64&h=64", url); // o servidor de imagens redimensiona
+        // o servidor de imagens redimensiona; 128 px servem ao perfil (v0.16.1) e ao cabeçalho
+        snprintf(u, sizeof u, "%s&w=%d&h=%d", url, UI_FOTO_GRANDE, UI_FOTO_GRANDE);
         HttpResposta r;
         if (http_requisicao(HTTP_GET, u, NULL, NULL, &r) && r.status == 200 && r.corpo && r.tamanho) {
             uint32_t *px = foto_decodificar((const uint8_t *)r.corpo, r.tamanho);
+            uint32_t *grande = ui_decodificar_capa((const uint8_t *)r.corpo, r.tamanho, UI_FOTO_GRANDE, UI_FOTO_GRANDE);
+            if (grande)
+                __atomic_store_n(&g_foto_grande_nova, grande, __ATOMIC_RELEASE);
             if (px) {
                 FILE *f = fopen(NX_ARQ_FOTO ".tmp", "wb");
                 bool ok = f && fwrite(r.corpo, 1, r.tamanho, f) == r.tamanho;
@@ -273,17 +295,40 @@ static void foto_buscar(const AuthConta *conta) {
 // interface (vídeo) L e R vão para o jogo; no login não há abas.
 // ---------------------------------------------------------------------------
 #define BOTAO_ABA (1ULL << 62) // "botão" devolvido por quadro() enquanto há pedido
+// v0.16.1: quatro abas (Consoles, Nuvem, Configurações, Perfil); L e R andam
+// entre elas e dão a volta. g_aba_nuvem continua sendo a última aba de jogos
+// (Consoles ou Nuvem), a que o app abre e a que fica salva.
+enum { ABA_CONSOLES, ABA_NUVEM, ABA_AJUSTES, ABA_PERFIL, ABAS };
+static const char *const NOMES_ABAS[ABAS] = {"Consoles", "Nuvem", "Configuracoes", "Perfil"};
 static bool g_abas_ativas = false;
 static bool g_aba_pedida = false;
+static int g_aba_alvo = ABA_CONSOLES; // destino do pedido (L/R podem ser apertados várias vezes)
+static int g_aba_atual = ABA_CONSOLES;
 static bool g_aba_trocou = false; // o último passo veio de uma troca de aba
-static bool g_aba_nuvem;          // definido mais abaixo (última aba usada)
+static bool g_aba_nuvem;          // definido mais abaixo (última aba de jogos)
 static void aba_definir(bool nuvem);
 
 static void abas_ativar(bool sim) {
-    ui_definir_dica_ajustes(sim);
     g_abas_ativas = sim;
     g_aba_pedida = false;
-    ui_definir_abas(sim ? (g_aba_nuvem ? 1 : 0) : -1);
+    g_aba_atual = g_aba_nuvem ? ABA_NUVEM : ABA_CONSOLES;
+    ui_definir_abas(sim ? g_aba_atual : -1);
+}
+
+// A tela de uma aba se marca (quando chegou por outro caminho que não L/R)
+static void aba_mostrar(int aba) {
+    g_aba_atual = aba;
+    if (!g_aba_pedida && g_abas_ativas)
+        ui_definir_abas(aba);
+}
+
+static Passo passo_da_aba(int aba) {
+    switch (aba) {
+        case ABA_NUVEM:   return PASSO_NUVEM;
+        case ABA_AJUSTES: return PASSO_AJUSTES;
+        case ABA_PERFIL:  return PASSO_PERFIL;
+        default:          return PASSO_LISTA;
+    }
 }
 
 // Atende o pedido: muda a aba e devolve o passo dela
@@ -291,10 +336,12 @@ static Passo aba_trocar(void) {
     g_aba_pedida = false;
     g_aba_trocou = true;
     g_auto_conexao_feita = true; // trocar de aba não conecta sozinho ao console
-    aba_definir(!g_aba_nuvem);
-    ui_definir_abas(g_aba_nuvem ? 1 : 0);
-    LOG("main: troca para a aba %s", g_aba_nuvem ? "Nuvem" : "Consoles");
-    return g_aba_nuvem ? PASSO_NUVEM : PASSO_LISTA;
+    g_aba_atual = g_aba_alvo;
+    if (g_aba_atual == ABA_CONSOLES || g_aba_atual == ABA_NUVEM)
+        aba_definir(g_aba_atual == ABA_NUVEM);
+    ui_definir_abas(g_aba_atual);
+    LOG("main: troca para a aba %s", NOMES_ABAS[g_aba_atual]);
+    return passo_da_aba(g_aba_atual);
 }
 
 // Tela que não pode trocar de aba agora: esquece o pedido
@@ -302,19 +349,18 @@ static void aba_ignorar(void) {
     if (!g_aba_pedida)
         return;
     g_aba_pedida = false;
-    ui_definir_abas(g_abas_ativas ? (g_aba_nuvem ? 1 : 0) : -1);
+    ui_definir_abas(g_abas_ativas ? g_aba_atual : -1);
 }
 
 // ---------------------------------------------------------------------------
-// Configurações (fase 5, v0.16.0). ZR abre por cima de qualquer tela depois do
-// login (o que estava acontecendo por baixo continua: fila, conexão, listas);
-// no jogo, pelo item "Configurações" do menu (+ e -). Vibração, botões e zona
-// morta valem na hora; a qualidade na TV, a partir da próxima sessão.
+// Configurações (fase 5). v0.16.1: aba Configurações no topo (antes, ZR abria
+// por cima da tela); no jogo, pelo item "Configurações" do menu (+ e -).
+// Vibração, botões e zona morta valem na hora; a qualidade na TV, a partir da
+// próxima sessão.
 // ---------------------------------------------------------------------------
 enum { AJ_VIBRACAO, AJ_BOTOES, AJ_ZONA, AJ_TV, AJ_ITENS };
 static Ajustes g_aj;
 static int g_aj_sel = 0;
-static bool g_aj_aberto = false;  // por cima da interface (fora do jogo)
 static bool g_aj_mudou = false;   // salvar ao fechar
 
 static void ajustes_aplicar(void) {
@@ -355,7 +401,7 @@ static void ajustes_montar(UiAjustes *u, bool em_jogo) {
         "No modo portátil é sempre 720p. Vale a partir da próxima sessão.",
     };
     snprintf(u->ajuda, sizeof u->ajuda, "%s", ajuda[g_aj_sel]);
-    snprintf(u->rodape, sizeof u->rodape, "%s", em_jogo ? "A=Mudar|B=Voltar ao menu" : "A=Mudar|B=Fechar");
+    snprintf(u->rodape, sizeof u->rodape, "%s", em_jogo ? "A=Mudar|B=Voltar ao menu" : "A=Mudar|+=Fechar");
 }
 
 static void ajustes_salvar_se_mudou(void) {
@@ -392,16 +438,19 @@ static bool ajustes_tratar(u64 b) {
     return true;
 }
 
-static void ajustes_fechar_ui(void) {
-    g_aj_aberto = false;
-    ui_definir_ajustes(NULL);
-    ajustes_salvar_se_mudou();
-}
 
 static u64 quadro(bool *fechar) {
     uint32_t *nova = __atomic_exchange_n(&g_foto_nova, NULL, __ATOMIC_ACQUIRE);
     if (nova)
         foto_aplicar(nova);
+    nova = __atomic_exchange_n(&g_foto_grande_nova, NULL, __ATOMIC_ACQUIRE);
+    if (nova)
+        foto_grande_aplicar(nova);
+    long gs = __atomic_exchange_n(&g_gamerscore_novo, -2, __ATOMIC_ACQUIRE);
+    if (gs >= 0 && gs != g_gamerscore) {
+        g_gamerscore = gs;
+        conta_salvar();
+    }
     // Com o vídeo, quem mostra a tela é video_tela_desenhar(). A interface é
     // redesenhada a cada quadro (animação) e espera o vsync; fora de foco (HOME)
     // não desenha, só ritma o laço.
@@ -436,32 +485,14 @@ static u64 quadro(bool *fechar) {
 
     padUpdate(&g_controle);
     u64 b = padGetButtonsDown(&g_controle);
-    // Configurações por cima da tela (v0.16.0): os botões são delas; quem chamou
-    // quadro() segue rodando sem ver nada
-    if (g_aj_aberto) {
-        if (!ui_ativa()) {
-            ajustes_fechar_ui(); // o vídeo assumiu a tela
-        } else {
-            if (!ajustes_tratar(b)) {
-                ajustes_fechar_ui();
-            } else {
-                UiAjustes u;
-                ajustes_montar(&u, false);
-                ui_definir_ajustes(&u);
-            }
-            return 0;
-        }
-    } else if (g_abas_ativas && ui_ativa() && (b & HidNpadButton_ZR)) {
-        g_aj_aberto = true;
-        UiAjustes u;
-        ajustes_montar(&u, false);
-        ui_definir_ajustes(&u);
-        return 0;
-    }
     if (g_abas_ativas && ui_ativa()) {
-        if ((b & (HidNpadButton_L | HidNpadButton_R)) && !g_aba_pedida) {
-            g_aba_pedida = true;
-            ui_definir_abas(g_aba_nuvem ? 0 : 1); // a aba de destino acende na hora
+        if (b & (HidNpadButton_L | HidNpadButton_R)) {
+            // A aba de destino acende na hora; apertar de novo antes de a tela
+            // atual largar o que faz anda mais uma (v0.16.1)
+            int base = g_aba_pedida ? g_aba_alvo : g_aba_atual;
+            g_aba_alvo = (base + ((b & HidNpadButton_R) ? 1 : ABAS - 1)) % ABAS;
+            g_aba_pedida = g_aba_alvo != g_aba_atual;
+            ui_definir_abas(g_aba_alvo);
         }
         b &= ~(u64)(HidNpadButton_L | HidNpadButton_R);
         if (g_aba_pedida)
@@ -824,6 +855,22 @@ static bool confirmar_sair_da_conta(void) {
     return esperar_botao(HidNpadButton_A | HidNpadButton_B) == HidNpadButton_A;
 }
 
+// Apaga o login e tudo da conta (v0.16.1: chamado pela aba Perfil e pela tela de erro)
+static void foto_esquecer(void);
+static void nuvem_esquecer(void);
+static void conta_esquecer(void);
+static Passo sair_da_conta(AuthConta *conta) {
+    auth_apagar(NX_ARQ_TOKEN);
+    auth_conta_liberar(conta);
+    LOG("main: usuario saiu da conta");
+    conta_esquecer();
+    foto_esquecer();
+    nuvem_esquecer();
+    ui_definir_conta(NULL);
+    g_auto_conexao_feita = false; // depois do próximo login, conecta sozinho de novo
+    return PASSO_LOGIN;
+}
+
 // ---------------------------------------------------------------------------
 // Abertura rápida (v0.10.5). Um arquivo pequeno no SD guarda a gamertag e, quando
 // a conta tem um só console, os dados dele. Na abertura seguinte o app pula a
@@ -854,6 +901,8 @@ static void conta_salvar(void) {
     if (g_console_desligado[0])
         cJSON_AddStringToObject(raiz, "desligado", g_console_desligado);
     cJSON_AddStringToObject(raiz, "aba", g_aba_nuvem ? "nuvem" : "consoles");
+    if (g_gamerscore >= 0)
+        cJSON_AddNumberToObject(raiz, "gamerscore", (double)g_gamerscore);
     char *txt = cJSON_PrintUnformatted(raiz);
     cJSON_Delete(raiz);
     FILE *f = txt ? fopen(NX_ARQ_CONTA, "w") : NULL;
@@ -892,6 +941,8 @@ static void conta_ler(void) {
     }
     const cJSON *aba = cJSON_GetObjectItemCaseSensitive(raiz, "aba");
     g_aba_nuvem = cJSON_IsString(aba) && !strcmp(aba->valuestring, "nuvem");
+    const cJSON *gs = cJSON_GetObjectItemCaseSensitive(raiz, "gamerscore");
+    g_gamerscore = cJSON_IsNumber(gs) && gs->valuedouble >= 0 ? (long)gs->valuedouble : -1;
     const cJSON *desl = cJSON_GetObjectItemCaseSensitive(raiz, "desligado");
     if (cJSON_IsString(desl))
         snprintf(g_console_desligado, sizeof g_console_desligado, "%s", desl->valuestring);
@@ -905,6 +956,7 @@ static void conta_ler(void) {
 static void conta_esquecer(void) {
     remove(NX_ARQ_CONTA);
     g_gamertag[0] = '\0';
+    g_gamerscore = -1;
     memset(&g_console_salvo, 0, sizeof g_console_salvo);
     g_console_salvo_unico = false;
     g_console_desligado[0] = '\0';
@@ -1274,7 +1326,152 @@ static Passo nuvem_atualizar_por_tras(AuthConta *conta) {
     return PASSO_NUVEM;
 }
 
+
+static char g_jogar_direto[64]; // v0.16.1: jogo escolhido no Perfil (a grade abre e já joga)
+
+// ---------------------------------------------------------------------------
+// Aba Configurações (v0.16.1)
+// ---------------------------------------------------------------------------
+static Passo passo_ajustes(void) {
+    aba_mostrar(ABA_AJUSTES);
+    bool fechar = false;
+    for (;;) {
+        UiAjustes u;
+        ajustes_montar(&u, false);
+        ui_ajustes(&u);
+        u64 b = quadro(&fechar);
+        if (fechar || (b & HidNpadButton_Plus)) {
+            ajustes_salvar_se_mudou();
+            return PASSO_SAIR;
+        }
+        if (b & BOTAO_ABA) {
+            ajustes_salvar_se_mudou();
+            return aba_trocar();
+        }
+        // B e ZR fecham o cartão do jogo; aqui não há o que fechar
+        b &= ~(u64)(HidNpadButton_B | HidNpadButton_ZR);
+        if (b) {
+            ajustes_tratar(b);
+            ajustes_salvar_se_mudou(); // a aba não tem "fechar": salva a cada mudança
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Aba Perfil (v0.16.1): foto, gamertag, gamerscore, acesso e região da nuvem e
+// os jogados recentemente (A joga direto); X sai da conta.
+// ---------------------------------------------------------------------------
+static const char *nome_regiao(const char *r) {
+    static const char *const mapa[][2] = {
+        {"BrazilSouth", "Brasil Sul"}, {"EastUS", "Leste dos EUA"}, {"EastUS2", "Leste dos EUA 2"},
+        {"WestUS", "Oeste dos EUA"}, {"WestUS2", "Oeste dos EUA 2"}, {"WestUS3", "Oeste dos EUA 3"},
+        {"NorthCentralUS", "Centro-norte dos EUA"}, {"SouthCentralUS", "Centro-sul dos EUA"},
+        {"MexicoCentral", "México"}, {"ChileCentral", "Chile"}, {"WestEurope", "Europa Ocidental"},
+        {"UKSouth", "Reino Unido"}, {"SwedenCentral", "Suécia"}, {"JapanEast", "Japão"},
+        {"KoreaCentral", "Coreia do Sul"}, {"AustraliaEast", "Leste da Austrália"},
+        {"AustraliaSoutheast", "Sudeste da Austrália"}, {"CentralIndia", "Índia Central"},
+        {"SouthIndia", "Sul da Índia"},
+    };
+    for (size_t i = 0; i < sizeof mapa / sizeof mapa[0]; i++)
+        if (!strcasecmp(r, mapa[i][0]))
+            return mapa[i][1];
+    return r;
+}
+
+// "12.345" (ponto de milhar, como no Brasil)
+static void numero_milhar(char *buf, size_t tam, long n) {
+    char t[32];
+    snprintf(t, sizeof t, "%ld", n);
+    int len = (int)strlen(t), o = 0;
+    for (int i = 0; i < len && o < (int)tam - 1; i++) {
+        if (i && (len - i) % 3 == 0 && o < (int)tam - 2)
+            buf[o++] = '.';
+        buf[o++] = t[i];
+    }
+    buf[o] = '\0';
+}
+
+static Passo passo_perfil(AuthConta *conta) {
+    aba_mostrar(ABA_PERFIL);
+    nuvem_job_recolher(false);
+    // Jogados recentemente: a lista da nuvem (a salva no SD, se a aba Nuvem
+    // ainda não abriu nesta vez) e, se preciso, o acesso por trás para a região
+    if (g_titulos.total_servidor == 0 && !g_job.rodando)
+        xnuvem_carregar_salva(&g_titulos);
+    bool conta_recente = conta->obtido_em && time(NULL) - conta->obtido_em < CONTA_RENOVAR_DEPOIS_S;
+    if (nuvem_precisa_acesso() && !g_job.rodando && conta_recente)
+        nuvem_job_iniciar(conta, true);
+    capas_iniciar();
+    int sel = 0;
+    bool fechar = false;
+    for (;;) {
+        nuvem_job_recolher(false);
+        int idx[UI_PERFIL_CAPAS], n = 0;
+        for (int i = 0; i < g_titulos.total && n < UI_PERFIL_CAPAS; i++)
+            if (g_titulos.itens[i].recente)
+                idx[n++] = i;
+        if (sel >= n)
+            sel = n ? n - 1 : 0;
+
+        static UiPerfil p;
+        memset(&p, 0, sizeof p);
+        copiar_utf8(p.gamertag, sizeof p.gamertag, g_gamertag[0] ? g_gamertag : "Sua conta");
+        if (g_gamerscore >= 0)
+            numero_milhar(p.gamerscore, sizeof p.gamerscore, g_gamerscore);
+        snprintf(p.info[0][0], sizeof p.info[0][0], "Xbox Cloud Gaming");
+        if (g_nuvem.gs_token && !strcmp(g_nuvem.oferta, "xgpuwebf2p"))
+            snprintf(p.info[0][1], sizeof p.info[0][1], "Só jogos gratuitos");
+        else if (g_nuvem.gs_token && g_titulos.total)
+            snprintf(p.info[0][1], sizeof p.info[0][1], "Liberado · %d jogos para você", g_titulos.total);
+        else if (g_nuvem.gs_token)
+            snprintf(p.info[0][1], sizeof p.info[0][1], "Liberado");
+        else
+            snprintf(p.info[0][1], sizeof p.info[0][1], "%s", g_job.rodando ? "Verificando..." : "—");
+        snprintf(p.info[1][0], sizeof p.info[1][0], "Servidor da nuvem");
+        snprintf(p.info[1][1], sizeof p.info[1][1], "%s",
+                 g_nuvem.regiao[0] ? nome_regiao(g_nuvem.regiao) : g_job.rodando ? "Verificando..." : "—");
+        capas_novo_quadro();
+        for (int i = 0; i < n; i++) {
+            const XTitulo *t = &g_titulos.itens[idx[i]];
+            UiCartao *c = &p.cartoes[p.n_cartoes++];
+            copiar_utf8(c->nome, sizeof c->nome, t->nome[0] ? t->nome : t->titulo_id);
+            c->capa = capas_pegar(t->produto_id, t->capa);
+            c->selecionado = i == sel;
+        }
+        if (n) {
+            const XTitulo *t = &g_titulos.itens[idx[sel]];
+            snprintf(p.rotulo, sizeof p.rotulo, "Jogados recentemente na nuvem · %s",
+                     t->nome[0] ? t->nome : t->titulo_id);
+        } else {
+            snprintf(p.rotulo, sizeof p.rotulo, "Jogados recentemente na nuvem");
+            snprintf(p.aviso, sizeof p.aviso, "%s",
+                     g_titulos.total_servidor == 0 ? "Os jogos aparecem aqui depois que a lista da nuvem carregar."
+                                                   : "Nenhum jogo da nuvem jogado recentemente.");
+        }
+        ui_perfil(&p, n ? "A=Jogar|X=Sair da conta|+=Fechar" : "X=Sair da conta|+=Fechar");
+
+        u64 b = quadro(&fechar);
+        if (fechar || (b & HidNpadButton_Plus))
+            return PASSO_SAIR;
+        if (b & BOTAO_ABA)
+            return aba_trocar();
+        if ((b & HidNpadButton_AnyLeft) && sel > 0)
+            sel--;
+        if ((b & HidNpadButton_AnyRight) && sel < n - 1)
+            sel++;
+        if ((b & HidNpadButton_A) && n) {
+            snprintf(g_jogar_direto, sizeof g_jogar_direto, "%s", g_titulos.itens[idx[sel]].titulo_id);
+            LOG("main: perfil: jogar %s", g_jogar_direto);
+            g_aba_alvo = ABA_NUVEM;
+            return aba_trocar();
+        }
+        if ((b & HidNpadButton_X) && confirmar_sair_da_conta())
+            return sair_da_conta(conta);
+    }
+}
+
 static Passo passo_nuvem(AuthConta *conta) {
+    aba_mostrar(ABA_NUVEM);
     nuvem_job_recolher(false); // uma atualização de antes pode ter terminado
 
     // v0.13.2: com a lista salva no SD, a aba abre na hora e atualiza por trás
@@ -1309,6 +1506,17 @@ static Passo passo_nuvem(AuthConta *conta) {
     nuvem_montar_indices();
     int zona = g_n_faixa ? 0 : 1, sel_f = 0, sel_g = 0;
     // Volta no último jogo aberto
+    // v0.16.1: jogo escolhido no Perfil: a grade abre nele e joga logo
+    bool jogar_ja = false;
+    char jogar_id[64] = "";
+    if (g_jogar_direto[0]) {
+        snprintf(jogar_id, sizeof jogar_id, "%s", g_jogar_direto);
+        snprintf(g_nuvem_ultimo, sizeof g_nuvem_ultimo, "%s", g_jogar_direto);
+        g_busca[0] = '\0';
+        nuvem_montar_indices();
+        jogar_ja = true;
+        g_jogar_direto[0] = '\0';
+    }
     for (int i = 0; g_nuvem_ultimo[0] && i < g_n_faixa; i++)
         if (!strcmp(g_titulos.itens[g_faixa_idx[i]].titulo_id, g_nuvem_ultimo)) {
             zona = 0, sel_f = i;
@@ -1452,10 +1660,15 @@ static Passo passo_nuvem(AuthConta *conta) {
 
         bool fechar = false;
         u64 b = quadro(&fechar);
+        if (jogar_ja) { // como se o A tivesse sido apertado no jogo escolhido no Perfil
+            jogar_ja = false;
+            if (atual && !strcmp(atual->titulo_id, jogar_id) && !(b & BOTAO_ABA))
+                b |= HidNpadButton_A;
+        }
         if (fechar || (b & HidNpadButton_Plus))
             return PASSO_SAIR;
         if (b & BOTAO_ABA)
-            return aba_trocar(); // aba Consoles
+            return aba_trocar(); // outra aba
         if ((b & HidNpadButton_B) && g_busca[0]) {
             g_busca[0] = '\0';
             nuvem_montar_indices();
@@ -1552,6 +1765,7 @@ static bool console_esta_desligado(const XConsole *x) {
 }
 
 static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
+    aba_mostrar(ABA_CONSOLES);
     g_na_nuvem = false; // daqui em diante as sessões são do console
     // gsToken vencendo (dura ~4 h) ou ainda não pedido (o app abriu na Nuvem):
     // obtém antes de usar
@@ -1588,11 +1802,8 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
         u64 b = mostrar_erro("Não foi possível listar seus consoles.", xapi_ultimo_erro(), true);
         if (b == BOTAO_ABA)
             return aba_trocar();
-        if (b == HidNpadButton_X && confirmar_sair_da_conta()) {
-            auth_apagar(NX_ARQ_TOKEN);
-            auth_conta_liberar(conta);
-            return PASSO_LOGIN;
-        }
+        if (b == HidNpadButton_X && confirmar_sair_da_conta())
+            return sair_da_conta(conta);
         return b == HidNpadButton_Plus || b == 0 ? PASSO_SAIR : PASSO_LISTA;
     }
 
@@ -1640,8 +1851,8 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
         modo_ui();
         if (ui_ativa()) {
             ui_lista("Seus consoles", conta_txt, itens, total, sel, total ? mensagem : vazia,
-                     total ? "A=Conectar|Y=Atualizar|X=Sair da conta|-=Diagnóstico|+=Fechar"
-                           : "Y=Atualizar|X=Sair da conta|-=Diagnóstico|+=Fechar");
+                     total ? "A=Conectar|Y=Atualizar|-=Diagnóstico|+=Fechar"  // v0.16.1: sair da conta foi para o Perfil
+                           : "Y=Atualizar|-=Diagnóstico|+=Fechar");
         } else {
             cabecalho();
             printf("%s\n\n", conta_txt);
@@ -1662,17 +1873,6 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
             return PASSO_LISTA;
         if (b & HidNpadButton_Minus)
             return PASSO_DIAG;
-        if ((b & HidNpadButton_X) && confirmar_sair_da_conta()) {
-            auth_apagar(NX_ARQ_TOKEN);
-            auth_conta_liberar(conta);
-            LOG("main: usuario saiu da conta");
-            conta_esquecer();
-            foto_esquecer();
-            nuvem_esquecer();
-            ui_definir_conta(NULL);
-            g_auto_conexao_feita = false; // depois do próximo login, conecta sozinho de novo
-            return PASSO_LOGIN;
-        }
         if ((b & HidNpadButton_AnyUp) && sel > 0)
             sel--;
         if ((b & HidNpadButton_AnyDown) && sel < consoles.total - 1)
@@ -3369,6 +3569,12 @@ int main(int argc, char *argv[]) {
                 case PASSO_NUVEM:
                     g_na_nuvem = false;
                     passo = passo_nuvem(&conta);
+                    break;
+                case PASSO_AJUSTES:
+                    passo = passo_ajustes();
+                    break;
+                case PASSO_PERFIL:
+                    passo = passo_perfil(&conta);
                     break;
                 default:
                     passo = PASSO_SAIR;

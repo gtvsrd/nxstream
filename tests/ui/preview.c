@@ -102,7 +102,6 @@ int main(int argc, char **argv) {
 
     UiItem itens[2] = {{"XBOX", "Xbox Series X · Em repouso", 2}, {"Sala", "Xbox One S · Desligado", 0}};
     ui_definir_abas(0);
-    ui_definir_dica_ajustes(true);
     ui_definir_foto(foto);
     ui_lista("Seus consoles", "Conectado como Gamertag123", itens, 2, 0, NULL,
              "A=Conectar|Y=Atualizar|X=Sair da conta|-=Diagnóstico|+=Fechar");
@@ -172,15 +171,39 @@ int main(int argc, char **argv) {
         ui_definir_abas(1);
         ui_nuvem(&n, "A=Jogar|X=Detalhes|Y=Buscar|-=Atualizar|+=Fechar");
         ui_definir_foto(foto);
-        ui_definir_dica_ajustes(true);
         ui_renderizar(px, UI_LARGURA, 0); salvar("10_nuvem");
-        // Configurações (v0.16.0) por cima da grade, com ZR
+        // Aba Configurações (v0.16.1)
         UiAjustes aj;
-        exemplo_ajustes(&aj, 2, "A=Mudar|B=Fechar");
-        ui_definir_ajustes(&aj);
+        exemplo_ajustes(&aj, 2, "A=Mudar|+=Fechar");
+        ui_definir_abas(2);
+        ui_ajustes(&aj);
         ui_renderizar(px, UI_LARGURA, 0); salvar("14_configuracoes");
-        ui_definir_ajustes(NULL);
-        ui_definir_dica_ajustes(false);
+        // Aba Perfil (v0.16.1)
+        static UiPerfil pf;
+        memset(&pf, 0, sizeof pf);
+        snprintf(pf.gamertag, sizeof pf.gamertag, "Gamertag123");
+        snprintf(pf.gamerscore, sizeof pf.gamerscore, "12.345");
+        snprintf(pf.info[0][0], sizeof pf.info[0][0], "Xbox Cloud Gaming");
+        snprintf(pf.info[0][1], sizeof pf.info[0][1], "Liberado · 620 jogos para você");
+        snprintf(pf.info[1][0], sizeof pf.info[1][0], "Servidor da nuvem");
+        snprintf(pf.info[1][1], sizeof pf.info[1][1], "Brasil Sul");
+        snprintf(pf.rotulo, sizeof pf.rotulo, "Jogados recentemente na nuvem · Forza Horizon 5");
+        for (int i = 0; i < 6; i++) {
+            UiCartao *c = &pf.cartoes[pf.n_cartoes++];
+            snprintf(c->nome, sizeof c->nome, "%s", nomes[i]);
+            c->capa = i == 2 ? NULL : capas[i % 8];
+            c->selecionado = i == 1;
+        }
+        uint32_t *fg = malloc(UI_FOTO_GRANDE * UI_FOTO_GRANDE * 4);
+        for (int j = 0; j < UI_FOTO_GRANDE; j++)
+            for (int i = 0; i < UI_FOTO_GRANDE; i++)
+                fg[j * UI_FOTO_GRANDE + i] = foto[(j * UI_FOTO / UI_FOTO_GRANDE) * UI_FOTO + i * UI_FOTO / UI_FOTO_GRANDE];
+        ui_definir_foto_grande(fg);
+        ui_definir_abas(3);
+        ui_perfil(&pf, "A=Jogar|X=Sair da conta|+=Fechar");
+        ui_renderizar(px, UI_LARGURA, 0); salvar("16_perfil");
+        ui_definir_foto_grande(NULL);
+        free(fg);
         ui_definir_foto(NULL);
         ui_definir_abas(-1);
         free(real);

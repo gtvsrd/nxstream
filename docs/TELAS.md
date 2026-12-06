@@ -4,7 +4,7 @@ Imagens geradas a partir do próprio código da interface (`source/ui/tela.c`) c
 
 Para atualizar depois de mudar a interface: `make -C tests/ui` e copiar `tests/ui/saida/*.ppm` para cá como PNG.
 
-Desde a v0.14.1 as abas **Consoles | Nuvem** ficam no topo de todas as telas depois do login: carregamento, fila da nuvem, conexão, erros e a espera do Xbox ligar. L ou R interrompe o que estiver acontecendo (a sessão aberta é fechada) e vai para a outra aba. Só o vídeo do jogo e o login não têm abas.
+Desde a v0.14.1 as abas ficam no topo (v0.16.1: **Consoles | Nuvem | Configurações | Perfil**, L/R anda entre elas e dá a volta) de todas as telas depois do login: carregamento, fila da nuvem, conexão, erros e a espera do Xbox ligar. L ou R interrompe o que estiver acontecendo (a sessão aberta é fechada) e vai para a outra aba. Só o vídeo do jogo e o login não têm abas.
 
 ## Conexão
 
@@ -15,8 +15,9 @@ Desde a v0.14.1 as abas **Consoles | Nuvem** ficam no topo de todas as telas dep
 | ![Fila da nuvem](telas/12_fila_nuvem.png) | ![Erro](telas/4_erro.png) |
 | **Fila da nuvem.** Tempo na fila e a espera estimada pelo servidor; L/R desiste da fila e troca de aba. | **Erro.** Também com as abas: dá para ir à outra aba direto do erro. |
 | ![Sem internet](telas/13_sem_internet.png) | ![Configurações](telas/14_configuracoes.png) |
-| **Sem internet.** A conexão caiu no meio do jogo: o app espera a internet voltar (até 10 min) e reconecta sozinho. Na nuvem o texto fala em voltar ao jogo; no console, em reconectar ao console. | **Configurações (v0.16.0).** ZR abre por cima de qualquer tela depois do login; o que estava acontecendo por baixo (fila, conexão, listas) continua. Cima/baixo escolhe, esquerda/direita ou A muda; B ou ZR fecha e salva. A dica "ZR Configurações" fica no canto de baixo à esquerda. |
-| ![Configurações no jogo](telas/15_configuracoes_jogo.png) | |
+| **Sem internet.** A conexão caiu no meio do jogo: o app espera a internet voltar (até 10 min) e reconecta sozinho. Na nuvem o texto fala em voltar ao jogo; no console, em reconectar ao console. | **Aba Configurações (v0.16.1).** Cima/baixo escolhe, esquerda/direita ou A muda; cada mudança é salva na hora. (Na v0.16.0 era o ZR, por cima de qualquer tela.) |
+| ![Perfil](telas/16_perfil.png) | ![Configurações no jogo](telas/15_configuracoes_jogo.png) |
+| **Aba Perfil (v0.16.1).** Foto, gamertag e gamerscore; acesso ao Xbox Cloud Gaming e servidor da nuvem; os jogados recentemente na nuvem em capas maiores (esquerda/direita escolhe, A joga direto); X sai da conta (antes ficava na lista de consoles). | |
 | **Configurações no jogo.** Pelo item "Configurações" do menu (+ e − por 1 s); B volta ao menu. Vibração, botões e zona morta mudam na hora. | |
 
 ## Xbox desligado

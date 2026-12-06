@@ -41,7 +41,7 @@
 #define XBL_RP_USER         "http://auth.xboxlive.com"
 #define XBL_RP_GSSV         "http://gssv.xboxlive.com/"
 #define XBL_RP_XBOXLIVE     "http://xboxlive.com"       // gamertag e foto do perfil
-#define XBL_URL_PERFIL_FOTO "https://profile.xboxlive.com/users/me/profile/settings?settings=GameDisplayPicRaw"
+#define XBL_URL_PERFIL_FOTO "https://profile.xboxlive.com/users/me/profile/settings?settings=GameDisplayPicRaw,Gamerscore"
 
 // ---------------------------------------------------------------------------
 // Serviço de streaming (GSSV) - console próprio ("xhome")

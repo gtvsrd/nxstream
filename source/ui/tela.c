@@ -49,7 +49,7 @@
 // ---------------------------------------------------------------------------
 // Tela atual (o que ui_desenhar mostra)
 // ---------------------------------------------------------------------------
-typedef enum { T_NADA, T_STATUS, T_CODIGO, T_MENSAGEM, T_LISTA, T_NUVEM } TipoTela;
+typedef enum { T_NADA, T_STATUS, T_CODIGO, T_MENSAGEM, T_LISTA, T_NUVEM, T_AJUSTES, T_PERFIL } TipoTela;
 
 static struct {
     TipoTela tipo;
@@ -59,6 +59,8 @@ static struct {
     UiItem itens[UI_MAX_ITENS];
     int total, selecionado;
     UiNuvem nuvem;
+    UiAjustes ajustes;
+    UiPerfil perfil;
 } g_t;
 
 static void copiar(char *dst, size_t tam, const char *src) {
@@ -509,22 +511,26 @@ void ui_definir_abas(int ativa) {
 
 static void botao(int cx, int cy, const char *nome);
 
-// "Consoles  Nuvem" no centro do cabeçalho, entre os botões L e R
+// "Consoles  Nuvem  Configurações  Perfil" no centro do cabeçalho, entre os
+// botões L e R (v0.16.1: quatro abas)
 static void abas(void) {
-    static const char *const nomes[2] = {"Consoles", "Nuvem"};
-    const int tam = 24, espaco = 44, y = 37;
-    int w0 = largura(tam, nomes[0]), w1 = largura(tam, nomes[1]);
-    int x = UI_LARGURA / 2 - (w0 + espaco + w1) / 2;
-    botao(x - 38, y + 15, "L");
-    for (int i = 0; i < 2; i++) {
-        int w = i ? w1 : w0;
+    static const char *const nomes[UI_ABAS] = {"Consoles", "Nuvem", "Configurações", "Perfil"};
+    const int tam = 22, espaco = 34, y = 39;
+    int w[UI_ABAS], total = 0;
+    for (int i = 0; i < UI_ABAS; i++) {
+        w[i] = largura(tam, nomes[i]);
+        total += w[i] + (i ? espaco : 0);
+    }
+    int x = UI_LARGURA / 2 - total / 2;
+    botao(x - 36, y + 13, "L");
+    for (int i = 0; i < UI_ABAS; i++) {
         bool ativa = i == g_aba;
         texto(x, y, tam, ativa ? COR_TEXTO : COR_TEXTO3, nomes[i], 0);
         if (ativa)
-            retangulo(x, y + 38, w, 4, 2, COR_VERDE);
-        x += w + espaco;
+            retangulo(x, y + 36, w[i], 4, 2, COR_VERDE);
+        x += w[i] + espaco;
     }
-    botao(x - espaco + 38, y + 15, "R");
+    botao(x - espaco + 36, y + 13, "R");
 }
 
 static void cabecalho(void) {
@@ -619,14 +625,7 @@ static void rodape_em(const char *r, int x_direita, int y) {
     }
 }
 
-static bool g_dica_ajustes = false;
-void ui_definir_dica_ajustes(bool sim) { g_dica_ajustes = sim; }
-
 static void rodape(const char *r) {
-    if (g_dica_ajustes && g_aba >= 0) { // v0.16.0: ZR abre as configurações de qualquer tela
-        botao(150, 684, "ZR");
-        texto(150 + 23 + 10, 672, 19, COR_TEXTO3, "Configurações", 0);
-    }
     if (!r || !r[0])
         return;
     preencher(48, 648, UI_LARGURA - 96, 1, COR_LINHA);
@@ -636,13 +635,16 @@ static void rodape(const char *r) {
 // ---------------------------------------------------------------------------
 // Configurações (v0.16.0)
 // ---------------------------------------------------------------------------
-static UiAjustes g_aj;
-static bool g_aj_ativo = false;
+void ui_ajustes(const UiAjustes *a) {
+    g_t.tipo = T_AJUSTES;
+    g_t.ajustes = *a;
+    copiar(g_t.rodape, sizeof g_t.rodape, a->rodape);
+}
 
-void ui_definir_ajustes(const UiAjustes *a) {
-    g_aj_ativo = a != NULL;
-    if (a)
-        g_aj = *a;
+void ui_perfil(const UiPerfil *p, const char *rodape) {
+    g_t.tipo = T_PERFIL;
+    g_t.perfil = *p;
+    copiar(g_t.rodape, sizeof g_t.rodape, rodape);
 }
 
 // Seta cheia (triângulo) apontando para a esquerda ou a direita
@@ -693,17 +695,127 @@ void ui_ajustes_cartao(uint32_t *pixels, int passo, const UiAjustes *a) {
     rodape_em(a->rodape, x + w - 36, y + h - base + 24);
 }
 
-// Escurece a tela inteira (fundo das configurações por cima de uma tela)
-static void escurecer_tudo(int fator256) {
-    for (int j = 0; j < UI_ALTURA; j++) {
-        uint32_t *l = g_px + (size_t)j * g_passo;
-        for (int i = 0; i < UI_LARGURA; i++) {
-            uint32_t c = l[i];
-            uint32_t r = ((c & 0xFF) * fator256) >> 8, g = (((c >> 8) & 0xFF) * fator256) >> 8,
-                     b = (((c >> 16) & 0xFF) * fator256) >> 8;
-            l[i] = (c & 0xFF000000u) | (b << 16) | (g << 8) | r;
+// Aba Configurações (v0.16.1): como a lista de consoles, uma linha por ajuste
+static void tela_ajustes(void) {
+    const UiAjustes *a = &g_t.ajustes;
+    const int x = 120, w = UI_LARGURA - 240, h = 70, gap = 12;
+    texto(x, 104, 40, COR_TEXTO, a->titulo, 0);
+    if (a->subtitulo[0])
+        texto(x, 160, 22, COR_TEXTO2, a->subtitulo, 0);
+    int y = 210;
+    for (int i = 0; i < a->total; i++) {
+        bool sel = i == a->selecionado;
+        if (sel) {
+            retangulo(x, y, w, h, 12, COR_VERDE_CLARO);
+            retangulo(x + 4, y + 4, w - 8, h - 8, 9, COR_CARTAO_SEL);
+        } else {
+            retangulo(x, y, w, h, 12, COR_CARTAO);
+        }
+        texto(x + 32, y + 19, 26, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].nome, 0);
+        int vx = x + w - 40;
+        int vw = largura(24, a->itens[i].valor);
+        if (sel)
+            seta(vx, y + h / 2, 8, false, COR_VERDE);
+        texto(vx - 18, y + 20, 24, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].valor, 2);
+        if (sel)
+            seta(vx - 18 - vw - 22, y + h / 2, 8, true, COR_VERDE);
+        y += h + gap;
+    }
+    paragrafo(x, y + 8, w, 21, COR_TEXTO3, a->ajuda, 0);
+}
+
+// Imagem RGBA sw x sh desenhada em w x h (bilinear), com cantos arredondados
+static void imagem_escalada(int x, int y, int w, int h, const uint32_t *px, int sw, int sh, float raio) {
+    for (int j = 0; j < h; j++) {
+        float fy = (j + 0.5f) * sh / h - 0.5f;
+        int y0 = (int)floorf(fy);
+        float ty = fy - y0;
+        int ya = y0 < 0 ? 0 : y0, yb = y0 + 1 >= sh ? sh - 1 : y0 + 1;
+        bool canto_v = j < raio || j >= h - raio;
+        for (int i = 0; i < w; i++) {
+            float fx = (i + 0.5f) * sw / w - 0.5f;
+            int x0 = (int)floorf(fx);
+            float tx = fx - x0;
+            int xa = x0 < 0 ? 0 : x0, xb = x0 + 1 >= sw ? sw - 1 : x0 + 1;
+            uint32_t c00 = px[ya * sw + xa], c01 = px[ya * sw + xb], c10 = px[yb * sw + xa], c11 = px[yb * sw + xb];
+            uint32_t c = 0xFF000000u;
+            for (int k = 0; k < 24; k += 8) {
+                float v0 = ((c00 >> k) & 0xFF) * (1 - tx) + ((c01 >> k) & 0xFF) * tx;
+                float v1 = ((c10 >> k) & 0xFF) * (1 - tx) + ((c11 >> k) & 0xFF) * tx;
+                c |= (uint32_t)(v0 * (1 - ty) + v1 * ty + 0.5f) << k;
+            }
+            float cobre = 1.0f;
+            if (canto_v && (i < raio || i >= w - raio)) {
+                float cx = i + 0.5f < raio ? raio : w - raio, cy = j + 0.5f < raio ? raio : h - raio;
+                float dx = i + 0.5f - cx, dy = j + 0.5f - cy;
+                cobre = limitar(raio + 0.5f - sqrtf(dx * dx + dy * dy));
+            }
+            if (cobre > 0)
+                misturar(x + i, y + j, c, cobre);
         }
     }
+}
+
+static const uint32_t *g_foto_grande;
+void ui_definir_foto_grande(const uint32_t *px) { g_foto_grande = px; }
+
+// Aba Perfil (v0.16.1)
+static void tela_perfil(void) {
+    const UiPerfil *p = &g_t.perfil;
+    const int x = 120;
+    const float fcx = x + UI_FOTO_GRANDE / 2.0f, fcy = 110 + UI_FOTO_GRANDE / 2.0f;
+    if (g_foto_grande) {
+        const float r = UI_FOTO_GRANDE / 2.0f;
+        for (int j = 0; j < UI_FOTO_GRANDE; j++)
+            for (int i = 0; i < UI_FOTO_GRANDE; i++) {
+                float dx = i + 0.5f - r, dy = j + 0.5f - r;
+                float cobre = limitar(r + 0.5f - sqrtf(dx * dx + dy * dy));
+                if (cobre > 0)
+                    misturar(x + i, 110 + j, g_foto_grande[j * UI_FOTO_GRANDE + i], cobre);
+            }
+    } else {
+        circulo(fcx, fcy, UI_FOTO_GRANDE / 2.0f, COR_VERDE, 1.0f);
+        char inicial[8] = {0};
+        const char *q = p->gamertag;
+        int cp = proximo_cp(&q);
+        if (cp > 0 && cp < 0x80)
+            inicial[0] = (char)((cp >= 'a' && cp <= 'z') ? cp - 32 : cp);
+        else if (cp > 0)
+            memcpy(inicial, p->gamertag, (size_t)(q - p->gamertag));
+        texto((int)fcx, (int)fcy - 40, 72, COR_ESCURO, inicial, 1);
+    }
+    const int tx = x + UI_FOTO_GRANDE + 36;
+    texto(tx, 118, 40, COR_TEXTO, p->gamertag, 0);
+    if (p->gamerscore[0]) { // "G" num círculo, como no Xbox
+        circulo((float)(tx + 14), 192, 14, COR_TEXTO, 1.0f);
+        texto(tx + 14, 180, 18, COR_ESCURO, "G", 1);
+        texto(tx + 38, 177, 26, COR_TEXTO, p->gamerscore, 0);
+    }
+    for (int c = 0; c < 2; c++) {
+        int cx = tx + c * 380;
+        if (!p->info[c][0][0])
+            continue;
+        texto(cx, 222, 18, COR_TEXTO3, p->info[c][0], 0);
+        texto(cx, 246, 22, COR_TEXTO2, p->info[c][1], 0);
+    }
+    if (p->rotulo[0])
+        texto(x, 300, 22, COR_TEXTO2, p->rotulo, 0);
+    const int cw = 160, chh = 240, passo = 184, cy = 338;
+    for (int i = 0; i < p->n_cartoes; i++) {
+        const UiCartao *k = &p->cartoes[i];
+        int cx = x + i * passo;
+        if (k->selecionado)
+            retangulo(cx - 6, cy - 6, cw + 12, chh + 12, 13, COR_VERDE);
+        if (k->capa) {
+            imagem_escalada(cx, cy, cw, chh, k->capa, UI_CAPA_L, UI_CAPA_A, 9);
+        } else {
+            retangulo(cx, cy, cw, chh, 9, k->selecionado ? COR_CARTAO_SEL : COR_CARTAO);
+            int ah = altura_paragrafo(cw - 20, 17, k->nome);
+            paragrafo(cx + cw / 2, cy + (chh - ah) / 2, cw - 20, 17, COR_TEXTO2, k->nome, 1);
+        }
+    }
+    if (p->aviso[0])
+        paragrafo(x, 360, UI_LARGURA - 240, 22, COR_TEXTO3, p->aviso, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1089,13 +1201,11 @@ void ui_renderizar(uint32_t *pixels, int passo, double t) {
         case T_MENSAGEM: tela_mensagem(); break;
         case T_LISTA:    tela_lista(); break;
         case T_NUVEM:    tela_nuvem(); break;
+        case T_AJUSTES:  tela_ajustes(); break;
+        case T_PERFIL:   tela_perfil(); break;
         default: break;
     }
     rodape(g_t.rodape);
-    if (g_aj_ativo) {
-        escurecer_tudo(90);
-        ui_ajustes_cartao(g_px, g_passo, &g_aj);
-    }
 }
 
 // ---------------------------------------------------------------------------

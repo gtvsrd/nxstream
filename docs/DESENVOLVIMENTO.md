@@ -61,7 +61,9 @@ Lista do que falta testar no Switch, em ordem de prioridade. Quando um teste é 
 
 | Versão | Teste | O que fazer | O que observar no log |
 |---|---|---|---|
-| v0.16.0 | Configurações fora do jogo | ZR na lista de consoles, na grade da nuvem e numa tela de carregamento (fila); mudar cada item, fechar com B e abrir o app de novo | `main: configuracoes salvas (...)` ao fechar e `main: configuracoes lidas (...)` na abertura; a fila/conexão por baixo continua andando |
+| v0.16.1 | Quatro abas | L/R por todas as abas, nos dois sentidos, inclusive apertando várias vezes durante um carregamento | `main: troca para a aba ...`; a aba certa acende e abre |
+| v0.16.1 | Aba Configurações | Mudar cada item e abrir o app de novo | `main: configuracoes salvas (...)` a cada mudança e `main: configuracoes lidas (...)` na abertura |
+| v0.16.1 | Aba Perfil | Abrir o Perfil logo depois de abrir o app (na aba Consoles), ver gamerscore, servidor e recentes; A num jogo; X para sair da conta (cancelar) | `auth: foto do perfil encontrada, gamerscore sim`; `main: perfil: jogar ...` seguido da sessão da nuvem daquele jogo |
 | v0.16.0 | Configurações no jogo | No menu (+ e −), "Configurações": vibração em Fraca/Desligada, botões "Pelo nome", zona morta 20% | A vibração muda na hora; com "Pelo nome" o A do Switch confirma no jogo; com zona morta o analógico precisa ir mais longe para mexer |
 | v0.16.0 | 1080p na TV | "Qualidade na TV" = 1080p, Switch na dock, abrir um jogo da nuvem e um do console | `main: resolucao pedida 1080p (na dock ...)`, `video: GPU pronta (deko3d, 1920x1080 ...)` e `conexao: video 1920x1080`; no console, ver se o Xbox aceita 1080p (pode continuar mandando 720p) |
 | v0.15.1 | Internet caindo no meio do jogo | Desligar o roteador (ou o Wi-Fi do Switch) por 1 a 2 min durante um jogo, na nuvem e no console | Tela "O Switch está sem internet" com o tempo correndo; `main: sem internet ...` e `main: a internet voltou depois de N s`; na nuvem, `sessao da nuvem depois da queda: ...` só depois da internet voltar, e o jogo volta sozinho |
@@ -473,7 +475,7 @@ O console e a nuvem mandam no canal `input` um relatório de vibração (tipo 12
 
 ### Fase 5: configurações (v0.16.0)
 
-Arquivo `/switch/NXStream/ajustes.json` (módulo `source/core/ajustes.c`, testado no PC em `tests/test_ajustes.c`). Abertas com ZR por cima de qualquer tela depois do login: os botões passam a ser delas e quem chamou `quadro()` segue rodando sem ver nada, então fila, conexão e listas continuam por baixo. No jogo, pelo item "Configurações" do menu.
+Arquivo `/switch/NXStream/ajustes.json` (módulo `source/core/ajustes.c`, testado no PC em `tests/test_ajustes.c`). Na v0.16.0 abriam com ZR por cima de qualquer tela; desde a v0.16.1 são a aba Configurações (L/R). No jogo, pelo item "Configurações" do menu.
 
 | Ajuste | Valores | Quando vale |
 |---|---|---|

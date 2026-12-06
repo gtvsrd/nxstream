@@ -201,6 +201,27 @@ bool auth_parse_xbl_uhs(const char *json, char *uhs, int tam) {
     return uhs[0] != '\0';
 }
 
+// profileUsers[0].settings[id = Gamerscore].value (texto com o número)
+long auth_parse_gamerscore(const char *json) {
+    long gs = -1;
+    cJSON *raiz = json ? cJSON_Parse(json) : NULL;
+    const cJSON *usuarios = cJSON_GetObjectItemCaseSensitive(raiz, "profileUsers");
+    const cJSON *u = cJSON_IsArray(usuarios) ? cJSON_GetArrayItem(usuarios, 0) : NULL;
+    const cJSON *a;
+    cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(u, "settings")) {
+        const char *id = texto(a, "id"), *v = texto(a, "value");
+        if (id && v && !strcmp(id, "Gamerscore")) {
+            char *fim;
+            long n = strtol(v, &fim, 10);
+            if (fim != v && *fim == '\0' && n >= 0)
+                gs = n;
+            break;
+        }
+    }
+    cJSON_Delete(raiz);
+    return gs;
+}
+
 // profileUsers[0].settings[id = GameDisplayPicRaw].value
 bool auth_parse_foto(const char *json, char *url, int tam) {
     url[0] = '\0';
