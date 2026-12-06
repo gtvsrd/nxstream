@@ -81,7 +81,10 @@ const char *xapi_sessao_estado_texto(XSessaoEstado estado);
 bool xapi_parse_consoles(const char *json, XConsoles *consoles);
 bool xapi_parse_sessao(const char *json, XSessao *sessao);
 XSessaoEstado xapi_parse_estado(const char *json, char *detalhe, int tam_detalhe);
-char *xapi_corpo_play(const char *server_id, const char *title_id); // JSON do /play; liberar com free()
+// JSON do /play; liberar com free(). alta = pedir 1080p (nuvem)
+char *xapi_corpo_play(const char *server_id, const char *title_id, bool alta);
+// v0.16.0: as próximas sessões pedem 1080p (TV) ou 720p
+void xapi_definir_1080p(bool sim);
 int   xapi_parse_tempo_espera(const char *json);  // estimatedTotalWaitTimeInSeconds ou -1
 char *xapi_corpo_sdp(const char *oferta);                         // liberar com free()
 int   xapi_parse_resposta_sdp(const char *json, char **sdp, char *erro, int tam_erro);

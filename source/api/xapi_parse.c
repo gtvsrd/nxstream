@@ -109,7 +109,7 @@ XSessaoEstado xapi_parse_estado(const char *json, char *detalhe, int tam) {
     return st;
 }
 
-char *xapi_corpo_play(const char *server_id, const char *title_id) {
+char *xapi_corpo_play(const char *server_id, const char *title_id, bool alta) {
     cJSON *raiz = cJSON_CreateObject();
     cJSON_AddStringToObject(raiz, "clientSessionId", "");
     cJSON_AddStringToObject(raiz, "titleId", title_id ? title_id : "");
@@ -125,8 +125,11 @@ char *xapi_corpo_play(const char *server_id, const char *title_id) {
     cJSON_AddStringToObject(cfg, "sdkType", "web");
     // Nuvem: o xCloud escolhe a resolução pelo sistema informado: "windows" =
     // 1080p, "android" = 720p (o mesmo truque do Better xCloud). No log de 25/11
-    // veio 1080p a até 10 Mbps; o NXStream mostra 720p (decisão: 720p sempre).
-    cJSON_AddStringToObject(cfg, "osName", title_id && title_id[0] ? "android" : "windows");
+    // veio 1080p a até 10 Mbps. v0.16.0: 1080p só com "Qualidade na TV" = 1080p e
+    // o Switch na dock (alta); senão 720p. No console a resolução vai na mensagem
+    // de dimensões da conexão (conexao_definir_resolucao).
+    bool nuvem = title_id && title_id[0];
+    cJSON_AddStringToObject(cfg, "osName", nuvem && !alta ? "android" : "windows");
     cJSON_AddStringToObject(raiz, "serverId", server_id ? server_id : "");
     cJSON_AddArrayToObject(raiz, "fallbackRegionNames");
     char *json = cJSON_PrintUnformatted(raiz);

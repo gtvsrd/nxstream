@@ -54,6 +54,8 @@ void vibracao_receber(const Vibracao *v);
 // A cada quadro, da thread principal. permitido = falso (menu aberto, HOME,
 // sem jogo na tela) para os motores na hora.
 void vibracao_atualizar(PadState *pad, bool permitido);
+// Força (0..1) das configurações (v0.16.0); 0 = desligada
+void vibracao_definir_escala(float escala);
 // Para os motores e esquece o último relatório (fim da conexão)
 void vibracao_parar(void);
 // Relatórios recebidos desde o início (para o log)

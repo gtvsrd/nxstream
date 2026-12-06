@@ -14,8 +14,10 @@ Desde a v0.14.1 as abas **Consoles | Nuvem** ficam no topo de todas as telas dep
 | **Conectando.** Logo pulsando, nome do console e o estado da sessão ("Preparando o console", "Autorizando acesso"...). B cancela e volta para a lista. | **Reconectando.** Aparece na hora em que a conexão cai ou o Switch acorda. Uma sessão nova é aberta sozinha. |
 | ![Fila da nuvem](telas/12_fila_nuvem.png) | ![Erro](telas/4_erro.png) |
 | **Fila da nuvem.** Tempo na fila e a espera estimada pelo servidor; L/R desiste da fila e troca de aba. | **Erro.** Também com as abas: dá para ir à outra aba direto do erro. |
-| ![Sem internet](telas/13_sem_internet.png) | |
-| **Sem internet.** A conexão caiu no meio do jogo: o app espera a internet voltar (até 10 min) e reconecta sozinho. Na nuvem o texto fala em voltar ao jogo; no console, em reconectar ao console. | |
+| ![Sem internet](telas/13_sem_internet.png) | ![Configurações](telas/14_configuracoes.png) |
+| **Sem internet.** A conexão caiu no meio do jogo: o app espera a internet voltar (até 10 min) e reconecta sozinho. Na nuvem o texto fala em voltar ao jogo; no console, em reconectar ao console. | **Configurações (v0.16.0).** ZR abre por cima de qualquer tela depois do login; o que estava acontecendo por baixo (fila, conexão, listas) continua. Cima/baixo escolhe, esquerda/direita ou A muda; B ou ZR fecha e salva. A dica "ZR Configurações" fica no canto de baixo à esquerda. |
+| ![Configurações no jogo](telas/15_configuracoes_jogo.png) | |
+| **Configurações no jogo.** Pelo item "Configurações" do menu (+ e − por 1 s); B volta ao menu. Vibração, botões e zona morta mudam na hora. | |
 
 ## Xbox desligado
 

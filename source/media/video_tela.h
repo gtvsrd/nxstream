@@ -14,6 +14,8 @@ struct AVFrame;
 
 // Liga a GPU e assume a tela (o console de texto precisa estar desligado)
 bool video_tela_iniciar(void);
+// v0.16.0: tamanho da tela do vídeo (antes de iniciar): 1280x720 ou 1920x1080
+void video_tela_definir_tamanho(int largura, int altura);
 // Desenha um quadro de tela e espera a GPU terminar. `quadro`: novo quadro
 // decodificado (a função fica com ele) ou NULL para repetir o último.
 // Espera o próximo vsync, então ritma o laço principal em ~60 vezes por segundo.

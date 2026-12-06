@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+static bool g_1080p = false; // v0.16.0: xapi_definir_1080p
+void xapi_definir_1080p(bool sim) { g_1080p = sim; }
+
 static char g_erro[256];
 
 const char *xapi_ultimo_erro(void) {
@@ -90,7 +93,7 @@ bool xapi_listar_consoles(const AuthStreaming *s, XConsoles *consoles) {
 // ---------------------------------------------------------------------------
 bool xapi_sessao_iniciar(const AuthStreaming *s, const char *server_id, const char *title_id, XSessao *sessao) {
     g_erro[0] = '\0';
-    char *corpo = xapi_corpo_play(server_id, title_id);
+    char *corpo = xapi_corpo_play(server_id, title_id, g_1080p);
     if (!corpo)
         return false;
 

@@ -19,6 +19,7 @@
 - **v0.11.1**: carga da nuvem mais rápida (gzip, nomes no SD): 2ª abertura em 5,7 s.
 - **v0.11.4**: grava no log o motivo quando o Xbox encerra a conexão.
 - **v0.14.0**: xCloud fase X4 (experimento): depois de uma queda, tenta voltar à mesma sessão da nuvem antes de abrir uma nova.
+- **v0.16.0**: configurações (ZR em qualquer tela e no menu do jogo): força da vibração, botões pela posição ou pelo nome, zona morta dos analógicos e 1080p na TV.
 - **v0.15.1**: queda da internet: tela "O Switch está sem internet", espera a conexão voltar (até 10 min) e reconecta sozinho; mensagens separadas para a nuvem e para o console. Vibração com no máximo 2,5 s por relatório.
 - **v0.15.0**: fase 5 começa pela vibração: os relatórios do Xbox (console e nuvem) viram vibração HD nos Joy-Cons ou no Pro Controller.
 - **v0.14.1**: abas Consoles | Nuvem no topo de todas as telas (carregamento, fila, conexão, erros); L/R interrompe o que estiver acontecendo e troca de aba. Log da sessão só quando o estado muda; sem novas tentativas de retomar quando a sessão da nuvem já foi apagada (404).

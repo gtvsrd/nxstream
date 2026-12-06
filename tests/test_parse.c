@@ -142,15 +142,21 @@ static void teste_sessao(void) {
     CHECAR(xapi_parse_estado("{\"state\":\"Novidade\"}", det, sizeof det) == XSESSAO_DESCONHECIDO);
     CHECAR(xapi_parse_estado("<html>", det, sizeof det) == XSESSAO_ERRO);
 
-    char *corpo = xapi_corpo_play("F4001ABCDEF", NULL);
+    char *corpo = xapi_corpo_play("F4001ABCDEF", NULL, false);
     CHECAR(corpo && strstr(corpo, "\"serverId\":\"F4001ABCDEF\""));
     CHECAR(corpo && strstr(corpo, "\"nanoVersion\":\"V3;WebrtcTransport.dll\""));
     CHECAR(corpo && strstr(corpo, "\"titleId\":\"\""));
     CHECAR(corpo && strstr(corpo, "\"osName\":\"windows\""));
     free(corpo);
-    corpo = xapi_corpo_play("", "FORZAHORIZON5");            // nuvem
+    corpo = xapi_corpo_play("", "FORZAHORIZON5", false);     // nuvem
     CHECAR(corpo && strstr(corpo, "\"titleId\":\"FORZAHORIZON5\"") && strstr(corpo, "\"serverId\":\"\""));
     CHECAR(corpo && strstr(corpo, "\"osName\":\"android\""));   // 720p na nuvem
+    free(corpo);
+    corpo = xapi_corpo_play("", "FORZAHORIZON5", true);      // nuvem em 1080p (TV)
+    CHECAR(corpo && strstr(corpo, "\"osName\":\"windows\""));
+    free(corpo);
+    corpo = xapi_corpo_play("F4001ABCDEF", NULL, true);      // console: igual (resolução vai na conexão)
+    CHECAR(corpo && strstr(corpo, "\"osName\":\"windows\""));
     free(corpo);
     CHECAR(xapi_parse_tempo_espera("{\"estimatedProvisioningTimeInSeconds\":12,"
                                    "\"estimatedAllocationTimeInSeconds\":0,\"estimatedTotalWaitTimeInSeconds\":12}") == 12);

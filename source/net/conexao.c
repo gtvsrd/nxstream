@@ -18,6 +18,12 @@
 // ---------------------------------------------------------------------------
 // Estado compartilhado com as threads da libdatachannel
 // ---------------------------------------------------------------------------
+static int g_res_l = 1280, g_res_a = 720; // v0.16.0: conexao_definir_resolucao
+void conexao_definir_resolucao(int largura, int altura) {
+    g_res_l = largura;
+    g_res_a = altura;
+}
+
 static pthread_mutex_t g_trava = PTHREAD_MUTEX_INITIALIZER;
 static ConexaoEstado g_estado;
 static char *g_oferta = NULL;
@@ -202,15 +208,15 @@ static void apos_handshake(void) {
 
     enviar_mensagem("/streaming/characteristics/clientdevicecapabilities", cJSON_CreateObject());
 
-    c = cJSON_CreateObject(); // 720p (docs/PLANO.md)
-    cJSON_AddNumberToObject(c, "horizontal", 1280);
-    cJSON_AddNumberToObject(c, "vertical", 720);
-    cJSON_AddNumberToObject(c, "preferredWidth", 1280);
-    cJSON_AddNumberToObject(c, "preferredHeight", 720);
+    c = cJSON_CreateObject(); // 720p, ou 1080p na TV (v0.16.0, conexao_definir_resolucao)
+    cJSON_AddNumberToObject(c, "horizontal", g_res_l);
+    cJSON_AddNumberToObject(c, "vertical", g_res_a);
+    cJSON_AddNumberToObject(c, "preferredWidth", g_res_l);
+    cJSON_AddNumberToObject(c, "preferredHeight", g_res_a);
     cJSON_AddNumberToObject(c, "safeAreaLeft", 0);
     cJSON_AddNumberToObject(c, "safeAreaTop", 0);
-    cJSON_AddNumberToObject(c, "safeAreaRight", 1280);
-    cJSON_AddNumberToObject(c, "safeAreaBottom", 720);
+    cJSON_AddNumberToObject(c, "safeAreaRight", g_res_l);
+    cJSON_AddNumberToObject(c, "safeAreaBottom", g_res_a);
     cJSON_AddTrueToObject(c, "supportsCustomResolution");
     enviar_mensagem("/streaming/characteristics/dimensionschanged", c);
 }

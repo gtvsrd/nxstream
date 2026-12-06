@@ -27,6 +27,8 @@ void sobre_menu(const char *titulo, const char *subtitulo, const char *const *it
                 int selecionado, const char *rodape);
 // Cartão gráfico de estatísticas (canto de cima à esquerda). Vale até o próximo sobre_limpar().
 #include "ui/tela.h"
+// Configurações (v0.16.0) no centro, no lugar do menu. Vale até o próximo sobre_limpar().
+void sobre_ajustes(const UiAjustes *a);
 void sobre_estatisticas(const UiEstatisticas *e);
 // Move o cursor (coluna e linha a partir de 0)
 void sobre_cursor(int coluna, int linha);

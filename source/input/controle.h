@@ -10,4 +10,7 @@
 #include <switch.h>
 #include "input/pacote_input.h"
 
+// Configurações (v0.16.0): botões pelo nome (A do Switch = A do Xbox) em vez
+// da posição, e zona morta radial dos analógicos (0 = desligada)
+void controle_definir(bool botoes_por_nome, int zona_morta_pct);
 void controle_ler(PadState *pad, EstadoControle *saida);

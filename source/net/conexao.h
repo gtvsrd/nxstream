@@ -53,6 +53,8 @@ typedef struct {
 } ConexaoEstado;
 
 bool  conexao_criar(void);
+// v0.16.0: resolução pedida ao Xbox na próxima conexão (1280x720 ou 1920x1080)
+void  conexao_definir_resolucao(int largura, int altura);
 char *conexao_oferta(void);                        // cópia do SDP local; liberar com free()
 bool  conexao_aplicar_resposta(const char *sdp);
 int   conexao_adicionar_remotos(const XCandidatos *remotos); // quantos foram aceitos

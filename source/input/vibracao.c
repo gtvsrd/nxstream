@@ -73,6 +73,11 @@ static HidNpadIdType g_id = (HidNpadIdType)-1;
 static u32 g_estilo;
 static VibracaoNivel g_enviado;
 static bool g_ligado;
+static float g_escala = 1.0f;
+
+void vibracao_definir_escala(float escala) {
+    g_escala = escala < 0 ? 0 : escala > 1 ? 1 : escala;
+}
 
 void vibracao_receber(const Vibracao *v) {
     pthread_mutex_lock(&g_trava);
@@ -142,7 +147,7 @@ void vibracao_atualizar(PadState *pad, bool permitido) {
     if (permitido) {
         pthread_mutex_lock(&g_trava);
         if (g_tem)
-            ativo = vibracao_nivel(&g_atual, armTicksToNs(armGetSystemTick() - g_chegou) / 1e9, 1.0f, &nv);
+            ativo = vibracao_nivel(&g_atual, armTicksToNs(armGetSystemTick() - g_chegou) / 1e9, g_escala, &nv);
         pthread_mutex_unlock(&g_trava);
     }
     if (!ativo && !g_ligado)

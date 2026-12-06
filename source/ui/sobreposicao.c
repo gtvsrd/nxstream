@@ -31,6 +31,10 @@ typedef struct {
 } Menu;
 static Menu g_menu, g_menu_desenhado;
 
+// Configurações (v0.16.0), no lugar do menu
+static bool g_aj_ativo, g_aj_desenhado_ativo;
+static UiAjustes g_aj, g_aj_desenhado;
+
 // Cartão de estatísticas (v0.10.6)
 static bool g_est_ativo, g_est_desenhado_ativo;
 static UiEstatisticas g_est, g_est_desenhado;
@@ -50,6 +54,13 @@ void sobre_limpar(uint8_t fundo) {
     g_negrito = false;
     memset(&g_menu, 0, sizeof g_menu);
     g_est_ativo = false;
+    g_aj_ativo = false;
+}
+
+void sobre_ajustes(const UiAjustes *a) {
+    memset(&g_aj, 0, sizeof g_aj); // comparação por memcmp em sobre_mudou()
+    g_aj = *a;
+    g_aj_ativo = true;
 }
 
 void sobre_estatisticas(const UiEstatisticas *e) {
@@ -145,13 +156,14 @@ void sobre_printf(const char *fmt, ...) {
 }
 
 bool sobre_visivel(void) {
-    return g_algum_texto || g_fundo > 0 || g_menu.ativo || g_est_ativo;
+    return g_algum_texto || g_fundo > 0 || g_menu.ativo || g_est_ativo || g_aj_ativo;
 }
 
 bool sobre_mudou(void) {
     return g_nunca_renderizou || g_fundo != g_fundo_desenhado || memcmp(g_tela, g_desenhada, sizeof g_tela) != 0 ||
            memcmp(&g_menu, &g_menu_desenhado, sizeof g_menu) != 0 || g_est_ativo != g_est_desenhado_ativo ||
-           (g_est_ativo && memcmp(&g_est, &g_est_desenhado, sizeof g_est) != 0);
+           (g_est_ativo && memcmp(&g_est, &g_est_desenhado, sizeof g_est) != 0) ||
+           g_aj_ativo != g_aj_desenhado_ativo || (g_aj_ativo && memcmp(&g_aj, &g_aj_desenhado, sizeof g_aj) != 0);
 }
 
 void sobre_renderizar(uint32_t *pixels, int passo) {
@@ -195,6 +207,10 @@ void sobre_renderizar(uint32_t *pixels, int passo) {
                       g_menu.rodape);
     }
     g_menu_desenhado = g_menu;
+    if (g_aj_ativo)
+        ui_ajustes_cartao(pixels, passo, &g_aj);
+    g_aj_desenhado = g_aj;
+    g_aj_desenhado_ativo = g_aj_ativo;
     memcpy(g_desenhada, g_tela, sizeof g_tela);
     g_fundo_desenhado = g_fundo;
     g_nunca_renderizou = false;

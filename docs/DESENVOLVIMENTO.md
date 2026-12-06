@@ -61,6 +61,9 @@ Lista do que falta testar no Switch, em ordem de prioridade. Quando um teste é 
 
 | Versão | Teste | O que fazer | O que observar no log |
 |---|---|---|---|
+| v0.16.0 | Configurações fora do jogo | ZR na lista de consoles, na grade da nuvem e numa tela de carregamento (fila); mudar cada item, fechar com B e abrir o app de novo | `main: configuracoes salvas (...)` ao fechar e `main: configuracoes lidas (...)` na abertura; a fila/conexão por baixo continua andando |
+| v0.16.0 | Configurações no jogo | No menu (+ e −), "Configurações": vibração em Fraca/Desligada, botões "Pelo nome", zona morta 20% | A vibração muda na hora; com "Pelo nome" o A do Switch confirma no jogo; com zona morta o analógico precisa ir mais longe para mexer |
+| v0.16.0 | 1080p na TV | "Qualidade na TV" = 1080p, Switch na dock, abrir um jogo da nuvem e um do console | `main: resolucao pedida 1080p (na dock ...)`, `video: GPU pronta (deko3d, 1920x1080 ...)` e `conexao: video 1920x1080`; no console, ver se o Xbox aceita 1080p (pode continuar mandando 720p) |
 | v0.15.1 | Internet caindo no meio do jogo | Desligar o roteador (ou o Wi-Fi do Switch) por 1 a 2 min durante um jogo, na nuvem e no console | Tela "O Switch está sem internet" com o tempo correndo; `main: sem internet ...` e `main: a internet voltou depois de N s`; na nuvem, `sessao da nuvem depois da queda: ...` só depois da internet voltar, e o jogo volta sozinho |
 | v0.15.0 | Vibração no console e com o controle separado | Na nuvem, em modo portátil, já foi confirmada. Falta jogar no Xbox de casa e com os Joy-Cons fora do Switch ou o Pro Controller | `vibracao: controle ...` e as primeiras linhas `vibracao: #N motores ...`; na tela, o Switch vibrando junto com o jogo e parando com o menu aberto e no HOME |
 | v0.14.1 | Abas com L/R em todas as telas | Apertar L ou R na fila da nuvem, no "Abrindo a sessão" do console, numa tela de erro e na espera do Xbox ligar | `main: troca para a aba ...`; a sessão que estava abrindo é fechada (`xapi: sessao encerrada`) e o app não trava |
@@ -467,6 +470,19 @@ O console e a nuvem mandam no canal `input` um relatório de vibração (tipo 12
 **Log de 06/12 (v0.15.1, nuvem).** Gears of War: E-Day, 12,5 min a 60 fps, 0 erros de decodificação, 0 quadros perdidos; 4424 relatórios de vibração. O usuário confirmou: o Switch vibra junto com o jogo e a força ficou boa (modo portátil, intensidade 1,0).
 
 **Queda da internet (log de 04/12).** No meio do jogo da nuvem a internet caiu por ~7 min (o Switch voltou com outro IP: o roteador reiniciou). As 5 tentativas de reconexão se esgotaram em 15 s ("Couldn't resolve host") e o erro dizia "Não foi possível reconectar ao console". A v0.15.1 separa as mensagens da nuvem e do console e, quando a falha é de rede, espera a internet voltar (teste a cada 3 s, até 10 min) com a tela "O Switch está sem internet"; quando ela volta, tenta retomar o jogo da nuvem e, se não der, abre uma sessão nova sozinha.
+
+### Fase 5: configurações (v0.16.0)
+
+Arquivo `/switch/NXStream/ajustes.json` (módulo `source/core/ajustes.c`, testado no PC em `tests/test_ajustes.c`). Abertas com ZR por cima de qualquer tela depois do login: os botões passam a ser delas e quem chamou `quadro()` segue rodando sem ver nada, então fila, conexão e listas continuam por baixo. No jogo, pelo item "Configurações" do menu.
+
+| Ajuste | Valores | Quando vale |
+|---|---|---|
+| Vibração | Desligada, Fraca (35 %), Média (65 %), Forte (100 %, padrão) | Na hora |
+| Botões A/B e X/Y | Pela posição (padrão: B do Switch = A do Xbox) ou pelo nome (A = A) | Na hora |
+| Zona morta dos analógicos | Desligada (padrão), 5, 10, 15, 20 %; radial, com o resto do curso esticado (sem salto) | Na hora |
+| Qualidade na TV | 720p (padrão) ou 1080p; só vale na dock | Na próxima sessão |
+
+1080p: na nuvem, `osName = windows` no `/play` (com `android` vem 720p); no console, a mensagem de dimensões pede 1920x1080. A tela do vídeo (deko3d) passa a ter 1920x1080 e a camada de texto (1280x720) é esticada com filtro.
 
 As próximas fases recebem seus checklists aqui quando começarem.
 

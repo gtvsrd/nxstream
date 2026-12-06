@@ -23,6 +23,7 @@ flowchart LR
 | Módulo | Pasta | Responsabilidade |
 |---|---|---|
 | `log` | `source/core/` | Log com horário no SD (`/switch/NXStream/NXStream.log`) e no nxlink |
+| `ajustes` | `source/core/` | Configurações do usuário (`ajustes.json`): vibração, botões, zona morta, 1080p na TV. A tela fica em `main.c` e o cartão em `ui/tela.c` |
 | `http` | `source/core/` | HTTPS pelo libcurl. Mantém até 4 handles reaproveitáveis (um por thread em uso) para não refazer TCP + TLS a cada chamada; `http_descartar_conexoes()` depois de um repouso |
 | `auth` | `source/auth/` | Login por código (device code), cadeia de tokens, renovação, armazenamento no SD |
 | `xbox_api` | `source/api/` | HTTPS para listar consoles, criar sessão, trocar SDP/ICE, keepalive, encerrar |
@@ -132,7 +133,7 @@ Essas três dependências (usrsctp e libSRTP, além do mbedTLS) também são usa
 NXStream/
 ├── source/
 │   ├── main.c
-│   ├── core/       log, utilidades
+│   ├── core/       log, HTTP, configurações
 │   ├── auth/       login e tokens
 │   ├── api/        API de streaming (config.h com endpoints)
 │   ├── net/        WebRTC

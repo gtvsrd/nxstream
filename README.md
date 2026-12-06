@@ -6,7 +6,7 @@
 <img src="https://img.shields.io/badge/platform-Nintendo%20Switch-e60012" alt="Platform">
 <img src="https://img.shields.io/badge/language-C-blue" alt="Language">
 <img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="License">
-<img src="https://img.shields.io/badge/version-0.15.1-2bd46a" alt="Version">
+<img src="https://img.shields.io/badge/version-0.16.0-2bd46a" alt="Version">
 <img src="https://img.shields.io/badge/status-beta-orange" alt="Status">
 </p>
 
@@ -29,6 +29,7 @@ Two tabs at the top of every screen, **Consoles** and **Cloud** (*Nuvem* in the 
 - **Audio:** console sound (Opus), kept in sync with the stream
 - **Controller:** all buttons and sticks, sent at a fixed rate so bursts of input never flood the connection; Xbox (guide) button through a shortcut
 - **Rumble:** the game's vibration is played on the Switch's HD rumble (Joy-Cons, handheld or Pro Controller), on your console and in the cloud
+- **Settings** (ZR on any screen, or *Configurações* in the in-game menu): rumble strength, A/B and X/Y by position or by name, stick deadzone for drifting Joy-Cons, and 1080p on the TV when docked
 - **Automatic reconnection:** after sleep or a network drop, a new session is opened and the stream comes back by itself (usually 8–13 s, mostly the console waking up). If the internet itself goes down, the app waits for it to come back (up to 10 minutes) and reconnects on its own
 - **HOME keeps running:** the stream stays connected while you are on the HOME menu
 - **Long sessions:** the Xbox Live access token is renewed in the background before it expires (every 4 h)
@@ -55,6 +56,8 @@ Two tabs at the top of every screen, **Consoles** and **Cloud** (*Nuvem* in the 
 | Sign-in by code | Console list with your gamertag | Connecting (animated logo, session state) |
 | ![Cloud games](docs/telas/10_nuvem.png) | ![Cloud queue](docs/telas/12_fila_nuvem.png) | ![Xbox turned off](docs/telas/11_ligue_o_xbox.png) |
 | Cloud games: recent row and cover grid | Waiting in the cloud queue | Waiting for the Xbox to be turned on |
+| ![Settings](docs/telas/14_configuracoes.png) | ![Settings in game](docs/telas/15_configuracoes_jogo.png) | ![No internet](docs/telas/13_sem_internet.png) |
+| Settings over any screen (ZR) | Settings from the in-game menu | Waiting for the internet to come back |
 | ![Reconnecting](docs/telas/2_reconectando.png) | ![In-game menu](docs/telas/8_menu_video.png) | ![Statistics](docs/telas/9_estatisticas.png) |
 | Automatic reconnection | In-game menu (hold + and −) | Statistics card with a 60 s bitrate graph |
 
@@ -88,6 +91,7 @@ Rendered from the app's own UI code on a PC (`make -C tests/ui`); on the Switch 
 | Outside the game | Action |
 |---|---|
 | **L** / **R** | Switch between the Consoles and Cloud tabs (on any screen) |
+| **ZR** | Settings (on any screen) |
 | **B** | Cancel / go back |
 | **+** | Quit |
 
@@ -116,7 +120,7 @@ On the console list, **−** opens a WebRTC diagnostic and **X** signs out.
 | 2 | Streaming session, WebRTC connection, hardware decoding, video on screen | ✅ Done |
 | 3 | Controller and audio | ✅ Done |
 | 4 | Reconnection (sleep, network loss, token renewal) and HOME without pausing | 🧪 Testing in daily use |
-| 5 | Rumble, settings (quality, deadzone, button mapping), polish | 🚧 Rumble done; settings next |
+| 5 | Rumble, settings (quality, deadzone, button mapping), polish | 🚧 Rumble done; settings in testing |
 
 **Cloud gaming (xCloud)** — details in [docs/XCLOUD.md](docs/XCLOUD.md)
 

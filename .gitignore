@@ -11,4 +11,5 @@ tests/ui/saida/
 tests/ui/preview
 tests/test_montador
 tests/test_vibracao
+tests/test_ajustes
 tests/ui/capa_teste.jpg

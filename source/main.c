@@ -34,6 +34,7 @@
 #include "media/audio.h"
 #include "input/controle.h"
 #include "input/vibracao.h"
+#include "core/ajustes.h"
 #include "ui/sobreposicao.h"
 #include "ui/tela.h"
 #include "ui/capas.h"
@@ -279,6 +280,7 @@ static bool g_aba_nuvem;          // definido mais abaixo (última aba usada)
 static void aba_definir(bool nuvem);
 
 static void abas_ativar(bool sim) {
+    ui_definir_dica_ajustes(sim);
     g_abas_ativas = sim;
     g_aba_pedida = false;
     ui_definir_abas(sim ? (g_aba_nuvem ? 1 : 0) : -1);
@@ -301,6 +303,99 @@ static void aba_ignorar(void) {
         return;
     g_aba_pedida = false;
     ui_definir_abas(g_abas_ativas ? (g_aba_nuvem ? 1 : 0) : -1);
+}
+
+// ---------------------------------------------------------------------------
+// Configurações (fase 5, v0.16.0). ZR abre por cima de qualquer tela depois do
+// login (o que estava acontecendo por baixo continua: fila, conexão, listas);
+// no jogo, pelo item "Configurações" do menu (+ e -). Vibração, botões e zona
+// morta valem na hora; a qualidade na TV, a partir da próxima sessão.
+// ---------------------------------------------------------------------------
+enum { AJ_VIBRACAO, AJ_BOTOES, AJ_ZONA, AJ_TV, AJ_ITENS };
+static Ajustes g_aj;
+static int g_aj_sel = 0;
+static bool g_aj_aberto = false;  // por cima da interface (fora do jogo)
+static bool g_aj_mudou = false;   // salvar ao fechar
+
+static void ajustes_aplicar(void) {
+    vibracao_definir_escala(ajustes_escala_vibracao(&g_aj));
+    controle_definir(g_aj.botoes_por_nome, ajustes_zona_pct(&g_aj));
+}
+
+static void ajustes_iniciar(void) {
+    bool tinha = ajustes_carregar(NX_ARQ_AJUSTES, &g_aj);
+    LOG("main: configuracoes %s (vibracao %s, botoes %s, zona morta %d%%, TV %s)", tinha ? "lidas" : "padrao",
+        ajustes_texto_vibracao(g_aj.vibracao), g_aj.botoes_por_nome ? "pelo nome" : "pela posicao",
+        ajustes_zona_pct(&g_aj), g_aj.tv_1080p ? "1080p" : "720p");
+    ajustes_aplicar();
+}
+
+static void ajustes_montar(UiAjustes *u, bool em_jogo) {
+    memset(u, 0, sizeof *u);
+    snprintf(u->titulo, sizeof u->titulo, "Configurações");
+    snprintf(u->subtitulo, sizeof u->subtitulo, "Valem para o console e para a nuvem");
+    u->total = AJ_ITENS;
+    u->selecionado = g_aj_sel;
+    snprintf(u->itens[AJ_VIBRACAO].nome, sizeof u->itens[0].nome, "Vibração");
+    snprintf(u->itens[AJ_VIBRACAO].valor, sizeof u->itens[0].valor, "%s", ajustes_texto_vibracao(g_aj.vibracao));
+    snprintf(u->itens[AJ_BOTOES].nome, sizeof u->itens[0].nome, "Botões A/B e X/Y");
+    snprintf(u->itens[AJ_BOTOES].valor, sizeof u->itens[0].valor, "%s",
+             g_aj.botoes_por_nome ? "Pelo nome" : "Pela posição");
+    snprintf(u->itens[AJ_ZONA].nome, sizeof u->itens[0].nome, "Zona morta dos analógicos");
+    snprintf(u->itens[AJ_ZONA].valor, sizeof u->itens[0].valor, "%s", ajustes_texto_zona(g_aj.zona_morta));
+    snprintf(u->itens[AJ_TV].nome, sizeof u->itens[0].nome, "Qualidade na TV");
+    snprintf(u->itens[AJ_TV].valor, sizeof u->itens[0].valor, "%s", g_aj.tv_1080p ? "1080p" : "720p");
+    static const char *ajuda[AJ_ITENS] = {
+        "Força da vibração do controle durante o jogo.",
+        "Pela posição: o botão de baixo do Switch (B) é o A do Xbox, como no controle do Xbox. "
+        "Pelo nome: o A do Switch é o A do Xbox.",
+        "Ignora movimentos pequenos dos analógicos. Aumente se o personagem andar ou a câmera "
+        "girar sozinhos (drift).",
+        "Com o Switch na dock, 1080p fica mais nítido na TV e usa mais internet (até ~10 Mbps). "
+        "No modo portátil é sempre 720p. Vale a partir da próxima sessão.",
+    };
+    snprintf(u->ajuda, sizeof u->ajuda, "%s", ajuda[g_aj_sel]);
+    snprintf(u->rodape, sizeof u->rodape, "%s", em_jogo ? "A=Mudar|B=Voltar ao menu" : "A=Mudar|B=Fechar");
+}
+
+static void ajustes_salvar_se_mudou(void) {
+    if (!g_aj_mudou)
+        return;
+    g_aj_mudou = false;
+    bool ok = ajustes_salvar(NX_ARQ_AJUSTES, &g_aj);
+    LOG("main: configuracoes salvas%s (vibracao %s, botoes %s, zona morta %d%%, TV %s)", ok ? "" : " - FALHOU",
+        ajustes_texto_vibracao(g_aj.vibracao), g_aj.botoes_por_nome ? "pelo nome" : "pela posicao",
+        ajustes_zona_pct(&g_aj), g_aj.tv_1080p ? "1080p" : "720p");
+}
+
+// Um botão apertado com as configurações abertas. false = fechar.
+static bool ajustes_tratar(u64 b) {
+    if (b & (HidNpadButton_B | HidNpadButton_ZR)) {
+        ajustes_salvar_se_mudou();
+        return false;
+    }
+    if (b & HidNpadButton_AnyUp)
+        g_aj_sel = (g_aj_sel + AJ_ITENS - 1) % AJ_ITENS;
+    else if (b & HidNpadButton_AnyDown)
+        g_aj_sel = (g_aj_sel + 1) % AJ_ITENS;
+    int passo = (b & HidNpadButton_AnyLeft) ? -1 : (b & (HidNpadButton_AnyRight | HidNpadButton_A)) ? 1 : 0;
+    if (passo) {
+        switch (g_aj_sel) {
+            case AJ_VIBRACAO: g_aj.vibracao = (g_aj.vibracao + VIB_NIVEIS + passo) % VIB_NIVEIS; break;
+            case AJ_BOTOES:   g_aj.botoes_por_nome = !g_aj.botoes_por_nome; break;
+            case AJ_ZONA:     g_aj.zona_morta = (g_aj.zona_morta + ZONA_NIVEIS + passo) % ZONA_NIVEIS; break;
+            case AJ_TV:       g_aj.tv_1080p = !g_aj.tv_1080p; break;
+        }
+        g_aj_mudou = true;
+        ajustes_aplicar();
+    }
+    return true;
+}
+
+static void ajustes_fechar_ui(void) {
+    g_aj_aberto = false;
+    ui_definir_ajustes(NULL);
+    ajustes_salvar_se_mudou();
 }
 
 static u64 quadro(bool *fechar) {
@@ -341,6 +436,28 @@ static u64 quadro(bool *fechar) {
 
     padUpdate(&g_controle);
     u64 b = padGetButtonsDown(&g_controle);
+    // Configurações por cima da tela (v0.16.0): os botões são delas; quem chamou
+    // quadro() segue rodando sem ver nada
+    if (g_aj_aberto) {
+        if (!ui_ativa()) {
+            ajustes_fechar_ui(); // o vídeo assumiu a tela
+        } else {
+            if (!ajustes_tratar(b)) {
+                ajustes_fechar_ui();
+            } else {
+                UiAjustes u;
+                ajustes_montar(&u, false);
+                ui_definir_ajustes(&u);
+            }
+            return 0;
+        }
+    } else if (g_abas_ativas && ui_ativa() && (b & HidNpadButton_ZR)) {
+        g_aj_aberto = true;
+        UiAjustes u;
+        ajustes_montar(&u, false);
+        ui_definir_ajustes(&u);
+        return 0;
+    }
     if (g_abas_ativas && ui_ativa()) {
         if ((b & (HidNpadButton_L | HidNpadButton_R)) && !g_aba_pedida) {
             g_aba_pedida = true;
@@ -1865,12 +1982,12 @@ static Passo cair_para_reconexao(const char *motivo, bool repouso) {
 }
 
 // Menu do vídeo (+ e - segurados por 1 s)
-enum { MENU_VOLTAR, MENU_XBOX, MENU_ESTATISTICAS, MENU_DESCONECTAR, MENU_FECHAR, MENU_ITENS };
+enum { MENU_VOLTAR, MENU_XBOX, MENU_ESTATISTICAS, MENU_AJUSTES, MENU_DESCONECTAR, MENU_FECHAR, MENU_ITENS };
 
 static void desenhar_menu(int item, bool estatisticas, double conectado_ha) {
     const char *nomes[MENU_ITENS] = {"Voltar ao jogo", "Botão Xbox (guia)",
                                      estatisticas ? "Esconder estatísticas" : "Mostrar estatísticas",
-                                     "Desconectar", "Fechar o NXStream"};
+                                     "Configurações", "Desconectar", "Fechar o NXStream"};
     char sub[192];
     int seg = conectado_ha > 0 ? (int)conectado_ha : 0;
     if (seg >= 3600)
@@ -1929,6 +2046,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
     char video_erro[160] = "";
     double t_video = 0;
     bool menu_aberto = false, menu_mudou = false, esperar_soltar = false;
+    bool ajustes_jogo = false; // v0.16.0: configurações abertas a partir do menu
     bool mostrar_estatisticas = false;
     int menu_item = 0;
     double segurando_desde = -1;
@@ -2281,8 +2399,13 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
             sobre_estatisticas(&st);
         }
         if (redesenhar && em_video) {
-            if (menu_aberto)
+            if (menu_aberto && ajustes_jogo) {
+                UiAjustes u;
+                ajustes_montar(&u, true);
+                sobre_ajustes(&u);
+            } else if (menu_aberto) {
                 desenhar_menu(menu_item, mostrar_estatisticas, segundos_desde(inicio) - e.t_conectado);
+            }
             else if (!mostrar_estatisticas && segundos_desde(inicio) - t_video < 6.0)
                 desenhar_aviso_menu();
             g_capturando = false;
@@ -2370,7 +2493,13 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     esperar_soltar = true;
                 }
             }
-            if (menu_aberto && !esperar_soltar) {
+            if (menu_aberto && !esperar_soltar && ajustes_jogo) {
+                if (b) {
+                    if (!ajustes_tratar(b))
+                        ajustes_jogo = false; // B: volta ao menu
+                    menu_mudou = true;
+                }
+            } else if (menu_aberto && !esperar_soltar) {
                 if (b & (HidNpadButton_AnyUp)) {
                     menu_item = (menu_item + MENU_ITENS - 1) % MENU_ITENS;
                     menu_mudou = true;
@@ -2389,6 +2518,10 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     } else if (menu_item == MENU_ESTATISTICAS) {
                         mostrar_estatisticas = !mostrar_estatisticas;
                         LOG("main: estatisticas %s", mostrar_estatisticas ? "ligadas" : "desligadas");
+                    } else if (menu_item == MENU_AJUSTES) {
+                        menu_aberto = true; // as configurações ficam no lugar do menu
+                        ajustes_jogo = true;
+                        g_aj_sel = 0;
                     } else if (menu_item == MENU_DESCONECTAR) {
                         acao = 1;
                     } else if (menu_item == MENU_FECHAR) {
@@ -2543,9 +2676,22 @@ static const char *estado_nuvem_texto(XSessaoEstado e) {
 // Uma tentativa de abrir a sessão e esperar ela ficar pronta. *pronta = true se
 // deu certo; senão retorna o passo escolhido na tela de erro (PASSO_SESSAO = "A,
 // tentar de novo"), ou lista/sair/reconectar.
+// v0.16.0: 1080p só com "Qualidade na TV" = 1080p e o Switch na dock; decidido
+// a cada sessão aberta (vale para a sessão inteira, mesmo se tirar da dock)
+static void definir_resolucao(void) {
+    bool dock = appletGetOperationMode() == AppletOperationMode_Console;
+    bool alta = g_aj.tv_1080p && dock;
+    xapi_definir_1080p(alta);
+    conexao_definir_resolucao(alta ? 1920 : 1280, alta ? 1080 : 720);
+    video_tela_definir_tamanho(alta ? 1920 : 1280, alta ? 1080 : 720);
+    LOG("main: resolucao pedida %s (%s, configuracao %s)", alta ? "1080p" : "720p", dock ? "na dock" : "portatil",
+        g_aj.tv_1080p ? "1080p" : "720p");
+}
+
 static Passo abrir_sessao_uma(AuthConta *conta, AuthStreaming *streaming, XSessao *sessao_saida, double *preparo,
                               bool *pronta) {
     *pronta = false;
+    definir_resolucao();
     mostrar_conexao("Abrindo a sessão", NULL, NULL);
     mostrar_agora();
 
@@ -3173,6 +3319,7 @@ int main(int argc, char *argv[]) {
         while (passo != PASSO_SAIR) {
             switch (passo) {
                 case PASSO_INICIO:
+                    ajustes_iniciar();
                     conta.refresh_token = auth_carregar_refresh(NX_ARQ_TOKEN);
                     LOG("main: token salvo %s", conta.refresh_token ? "encontrado" : "nao encontrado");
                     if (conta.refresh_token) {

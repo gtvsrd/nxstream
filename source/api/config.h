@@ -20,6 +20,7 @@
 #define NX_ARQ_NUVEM_LISTA  NX_PASTA_APP "/nuvem-lista.json" // jogos liberados (a aba abre na hora)
 #define NX_PASTA_CAPAS      NX_PASTA_APP "/capas"            // capas dos jogos (JPEG, ~15 KB cada)
 #define NX_ARQ_FOTO         NX_PASTA_APP "/foto.png"         // foto do perfil (gamerpic), pequena
+#define NX_ARQ_AJUSTES      NX_PASTA_APP "/ajustes.json"     // configurações (v0.16.0)
 // Opcional: se existir, o HTTPS usa estes certificados em vez dos do sistema
 #define NX_ARQ_CERTIFICADOS NX_PASTA_APP "/cacert.pem"
 

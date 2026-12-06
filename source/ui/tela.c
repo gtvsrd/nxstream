@@ -556,19 +556,19 @@ static void cabecalho(void) {
 // L e R no formato dos botões de ombro do Joy-Con: o canto de fora, em cima,
 // bem arredondado (a curva do botão); os outros quase retos
 static bool ombro(const char *nome) {
-    return !strcmp(nome, "L") || !strcmp(nome, "R");
+    return !strcmp(nome, "L") || !strcmp(nome, "R") || !strcmp(nome, "ZL") || !strcmp(nome, "ZR");
 }
 
 static int largura_botao(const char *nome) {
-    return ombro(nome) ? 42 : 30;
+    return ombro(nome) ? (nome[1] ? 46 : 42) : 30;
 }
 
 static void botao(int cx, int cy, const char *nome) {
     if (ombro(nome)) {
         // Retângulo de cantos pouco arredondados cortado por um círculo grande:
         // o topo é reto do lado de dentro e desce em curva para o lado de fora
-        const bool esq = nome[0] == 'L';
-        const float w = 42, h = 24, x = cx - w / 2.0f, y = cy - h / 2.0f, rc = 6, R = 40;
+        const bool esq = nome[0] == 'L' || nome[1] == 'L';
+        const float w = (float)largura_botao(nome), h = 24, x = cx - w / 2.0f, y = cy - h / 2.0f, rc = 6, R = 40;
         const float ccx = esq ? x + w * 0.78f : x + w * 0.22f, ccy = y + R;
         for (int j = (int)y - 1; j <= (int)(y + h) + 1; j++)
             for (int i = (int)x - 1; i <= (int)(x + w) + 1; i++) {
@@ -582,7 +582,7 @@ static void botao(int cx, int cy, const char *nome) {
                 if (cobre > 0)
                     misturar(i, j, COR_BOTAO, cobre);
             }
-        texto(cx + (esq ? 3 : -3), cy - 9, 17, COR_ESCURO, nome, 1);
+        texto(cx + (esq ? 3 : -3), cy - (nome[1] ? 8 : 9), nome[1] ? 15 : 17, COR_ESCURO, nome, 1);
         return;
     }
     circulo((float)cx, (float)cy, 15, COR_BOTAO, 1.0f);
@@ -619,11 +619,91 @@ static void rodape_em(const char *r, int x_direita, int y) {
     }
 }
 
+static bool g_dica_ajustes = false;
+void ui_definir_dica_ajustes(bool sim) { g_dica_ajustes = sim; }
+
 static void rodape(const char *r) {
+    if (g_dica_ajustes && g_aba >= 0) { // v0.16.0: ZR abre as configurações de qualquer tela
+        botao(150, 684, "ZR");
+        texto(150 + 23 + 10, 672, 19, COR_TEXTO3, "Configurações", 0);
+    }
     if (!r || !r[0])
         return;
     preencher(48, 648, UI_LARGURA - 96, 1, COR_LINHA);
     rodape_em(r, UI_LARGURA - 64, 670);
+}
+
+// ---------------------------------------------------------------------------
+// Configurações (v0.16.0)
+// ---------------------------------------------------------------------------
+static UiAjustes g_aj;
+static bool g_aj_ativo = false;
+
+void ui_definir_ajustes(const UiAjustes *a) {
+    g_aj_ativo = a != NULL;
+    if (a)
+        g_aj = *a;
+}
+
+// Seta cheia (triângulo) apontando para a esquerda ou a direita
+static void seta(int cx, int cy, int tam, bool esquerda, uint32_t cor) {
+    for (int j = -tam; j <= tam; j++) {
+        int meia = tam - (j < 0 ? -j : j); // largura cai até a ponta
+        for (int i = 0; i <= meia; i++) {
+            int x = esquerda ? cx - tam / 2 + (tam - meia) + i : cx + tam / 2 - (tam - meia) - i;
+            misturar(x, cy + j, cor, 1.0f);
+        }
+    }
+}
+
+void ui_ajustes_cartao(uint32_t *pixels, int passo, const UiAjustes *a) {
+    g_px = pixels;
+    g_passo = passo;
+    const int w = 760, alt_item = 58, topo = 118;
+    const int alt_ajuda = 84, base = 70;
+    const int h = topo + a->total * alt_item + alt_ajuda + base;
+    const int x = (UI_LARGURA - w) / 2, y = (UI_ALTURA - h) / 2;
+    retangulo(x - 2, y - 2, w + 4, h + 4, 22, COR_LINHA);
+    retangulo(x, y, w, h, 20, RGB(0x16, 0x16, 0x16));
+    logo(x + 56, y + 56, 64);
+    texto(x + 102, y + 26, 28, COR_TEXTO, a->titulo, 0);
+    if (a->subtitulo[0])
+        texto(x + 102, y + 62, 19, COR_TEXTO2, a->subtitulo, 0);
+    preencher(x + 28, y + topo - 14, w - 56, 1, COR_LINHA);
+    for (int i = 0; i < a->total; i++) {
+        int iy = y + topo + i * alt_item;
+        bool sel = i == a->selecionado;
+        if (sel) {
+            retangulo(x + 20, iy, w - 40, alt_item - 8, 12, COR_VERDE);
+            retangulo(x + 23, iy + 3, w - 46, alt_item - 14, 9, COR_CARTAO_SEL);
+        }
+        texto(x + 48, iy + 11, 24, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].nome, 0);
+        // Valor alinhado à direita, entre setas (só no selecionado)
+        int vx = x + w - 52;
+        int vw = largura(22, a->itens[i].valor);
+        if (sel)
+            seta(vx + 4, iy + 25, 7, false, COR_VERDE);
+        texto(vx - 16, iy + 12, 22, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].valor, 2);
+        if (sel)
+            seta(vx - 16 - vw - 20, iy + 25, 7, true, COR_VERDE);
+    }
+    int ay = y + topo + a->total * alt_item + 6;
+    paragrafo(x + 48, ay, w - 96, 18, COR_TEXTO3, a->ajuda, 0);
+    preencher(x + 28, y + h - base + 4, w - 56, 1, COR_LINHA);
+    rodape_em(a->rodape, x + w - 36, y + h - base + 24);
+}
+
+// Escurece a tela inteira (fundo das configurações por cima de uma tela)
+static void escurecer_tudo(int fator256) {
+    for (int j = 0; j < UI_ALTURA; j++) {
+        uint32_t *l = g_px + (size_t)j * g_passo;
+        for (int i = 0; i < UI_LARGURA; i++) {
+            uint32_t c = l[i];
+            uint32_t r = ((c & 0xFF) * fator256) >> 8, g = (((c >> 8) & 0xFF) * fator256) >> 8,
+                     b = (((c >> 16) & 0xFF) * fator256) >> 8;
+            l[i] = (c & 0xFF000000u) | (b << 16) | (g << 8) | r;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1012,6 +1092,10 @@ void ui_renderizar(uint32_t *pixels, int passo, double t) {
         default: break;
     }
     rodape(g_t.rodape);
+    if (g_aj_ativo) {
+        escurecer_tudo(90);
+        ui_ajustes_cartao(g_px, g_passo, &g_aj);
+    }
 }
 
 // ---------------------------------------------------------------------------

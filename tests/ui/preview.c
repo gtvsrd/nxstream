@@ -19,6 +19,26 @@ static void salvar(const char *nome) {
     fclose(f);
 }
 
+static void exemplo_ajustes(UiAjustes *a, int sel, const char *rodape) {
+    static const char *nomes[4] = {"Vibração", "Botões A/B e X/Y", "Zona morta dos analógicos", "Qualidade na TV"};
+    static const char *valores[4] = {"Forte", "Pela posição", "10%", "720p"};
+    static const char *ajuda[4] = {
+        "Força da vibração do controle durante o jogo.", "",
+        "Ignora movimentos pequenos dos analógicos. Aumente se o personagem andar ou a câmera girar sozinhos (drift).",
+        ""};
+    memset(a, 0, sizeof *a);
+    snprintf(a->titulo, sizeof a->titulo, "Configurações");
+    snprintf(a->subtitulo, sizeof a->subtitulo, "Valem para o console e para a nuvem");
+    a->total = 4;
+    a->selecionado = sel;
+    for (int i = 0; i < 4; i++) {
+        snprintf(a->itens[i].nome, sizeof a->itens[i].nome, "%s", nomes[i]);
+        snprintf(a->itens[i].valor, sizeof a->itens[i].valor, "%s", valores[i]);
+    }
+    snprintf(a->ajuda, sizeof a->ajuda, "%s", ajuda[sel]);
+    snprintf(a->rodape, sizeof a->rodape, "%s", rodape);
+}
+
 int main(int argc, char **argv) {
     FILE *f = fopen(argc > 1 ? argv[1] : "", "rb");
     if (!f) { fprintf(stderr, "fonte?\n"); return 1; }
@@ -82,6 +102,7 @@ int main(int argc, char **argv) {
 
     UiItem itens[2] = {{"XBOX", "Xbox Series X · Em repouso", 2}, {"Sala", "Xbox One S · Desligado", 0}};
     ui_definir_abas(0);
+    ui_definir_dica_ajustes(true);
     ui_definir_foto(foto);
     ui_lista("Seus consoles", "Conectado como Gamertag123", itens, 2, 0, NULL,
              "A=Conectar|Y=Atualizar|X=Sair da conta|-=Diagnóstico|+=Fechar");
@@ -151,7 +172,15 @@ int main(int argc, char **argv) {
         ui_definir_abas(1);
         ui_nuvem(&n, "A=Jogar|X=Detalhes|Y=Buscar|-=Atualizar|+=Fechar");
         ui_definir_foto(foto);
+        ui_definir_dica_ajustes(true);
         ui_renderizar(px, UI_LARGURA, 0); salvar("10_nuvem");
+        // Configurações (v0.16.0) por cima da grade, com ZR
+        UiAjustes aj;
+        exemplo_ajustes(&aj, 2, "A=Mudar|B=Fechar");
+        ui_definir_ajustes(&aj);
+        ui_renderizar(px, UI_LARGURA, 0); salvar("14_configuracoes");
+        ui_definir_ajustes(NULL);
+        ui_definir_dica_ajustes(false);
         ui_definir_foto(NULL);
         ui_definir_abas(-1);
         free(real);
@@ -161,10 +190,20 @@ int main(int argc, char **argv) {
         int x = i % UI_LARGURA, y = i / UI_LARGURA;
         px[i] = 0xFF000000u | ((uint32_t)(40 + y / 12) << 16) | ((uint32_t)(30 + x / 20) << 8) | (uint32_t)(20 + x / 40);
     }
-    const char *opcoes[] = {"Voltar ao jogo", "Botão Xbox (guia)", "Mostrar estatísticas", "Desconectar",
-                           "Fechar o NXStream"};
-    ui_menu_video(px, UI_LARGURA, "NXStream", "XBOX · conectado há 12 min", opcoes, 5, 0, "A=Escolher|B=Voltar");
+    uint32_t *fundo_jogo = malloc((size_t)UI_LARGURA * UI_ALTURA * 4);
+    memcpy(fundo_jogo, px, (size_t)UI_LARGURA * UI_ALTURA * 4);
+    const char *opcoes[] = {"Voltar ao jogo", "Botão Xbox (guia)", "Mostrar estatísticas", "Configurações",
+                           "Desconectar", "Fechar o NXStream"};
+    ui_menu_video(px, UI_LARGURA, "NXStream", "XBOX · conectado há 12 min", opcoes, 6, 0, "A=Escolher|B=Voltar");
     salvar("8_menu_video");
+    memcpy(px, fundo_jogo, (size_t)UI_LARGURA * UI_ALTURA * 4);
+    {
+        UiAjustes aj;
+        exemplo_ajustes(&aj, 0, "A=Mudar|B=Voltar ao menu");
+        ui_ajustes_cartao(px, UI_LARGURA, &aj);
+        salvar("15_configuracoes_jogo");
+    }
+    free(fundo_jogo);
 
     // Estatísticas por cima do vídeo
     for (int i = 0; i < UI_LARGURA * UI_ALTURA; i++) {

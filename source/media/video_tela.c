@@ -21,8 +21,8 @@
 #include "video_fsh_dksh.h"
 #include "sobre_fsh_dksh.h"
 
-#define TELA_L 1280
-#define TELA_A 720
+// v0.16.0: 1920x1080 com "Qualidade na TV" = 1080p na dock (video_tela_definir_tamanho)
+static int g_tela_l = 1280, g_tela_a = 720;
 #define NUM_IMAGENS_TELA 2
 #define MAX_MAPEAMENTOS 16 // quadros diferentes do NVDEC já vistos (o FFmpeg reaproveita os mesmos)
 
@@ -211,6 +211,11 @@ static int mapear(const AVFrame *q) {
     return g_num_mapas++;
 }
 
+void video_tela_definir_tamanho(int largura, int altura) {
+    g_tela_l = largura;
+    g_tela_a = altura;
+}
+
 bool video_tela_iniciar(void) {
     if (g_ativa) return true;
     g_erro[0] = 0;
@@ -238,8 +243,8 @@ bool video_tela_iniciar(void) {
     dkImageLayoutMakerDefaults(&lm, g_disp);
     lm.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_HwCompression;
     lm.format = DkImageFormat_RGBA8_Unorm;
-    lm.dimensions[0] = TELA_L;
-    lm.dimensions[1] = TELA_A;
+    lm.dimensions[0] = g_tela_l;
+    lm.dimensions[1] = g_tela_a;
     dkImageLayoutInitialize(&l_tela, &lm);
     uint32_t alinh = dkImageLayoutGetAlignment(&l_tela);
     uint32_t tam_img = ((uint32_t)dkImageLayoutGetSize(&l_tela) + alinh - 1) & ~(alinh - 1);
@@ -300,6 +305,7 @@ bool video_tela_iniciar(void) {
     dkCmdBufMakerDefaults(&cm, g_disp);
     g_cmd = dkCmdBufCreate(&cm);
     DkSwapchainMaker sm;
+    nwindowSetDimensions(nwindowGetDefault(), (u32)g_tela_l, (u32)g_tela_a); // a interface usa 1280x720
     dkSwapchainMakerDefaults(&sm, g_disp, nwindowGetDefault(), imagens, NUM_IMAGENS_TELA);
     g_troca = dkSwapchainCreate(&sm);
     if (!g_fila || !g_cmd || !g_troca) {
@@ -308,7 +314,7 @@ bool video_tela_iniciar(void) {
     }
 
     g_ativa = true;
-    LOG("video: GPU pronta (deko3d, %dx%d, %d imagens, shaders %u bytes)", TELA_L, TELA_A, NUM_IMAGENS_TELA, ofs);
+    LOG("video: GPU pronta (deko3d, %dx%d, %d imagens, shaders %u bytes)", g_tela_l, g_tela_a, NUM_IMAGENS_TELA, ofs);
     return true;
 
 falhar:
@@ -366,8 +372,8 @@ long long video_tela_desenhar(AVFrame *quadro) {
     DkImageView alvo;
     dkImageViewDefaults(&alvo, &g_tela[vaga]);
     dkCmdBufBindRenderTarget(g_cmd, &alvo, NULL);
-    DkViewport vp = {0, 0, TELA_L, TELA_A, 0.0f, 1.0f};
-    DkScissor sc = {0, 0, TELA_L, TELA_A};
+    DkViewport vp = {0, 0, g_tela_l, g_tela_a, 0.0f, 1.0f};
+    DkScissor sc = {0, 0, g_tela_l, g_tela_a};
     dkCmdBufSetViewports(g_cmd, 0, &vp, 1);
     dkCmdBufSetScissors(g_cmd, 0, &sc, 1);
     dkCmdBufBindImageDescriptorSet(g_cmd, base + OFS_DESC_IMG, 3);
@@ -404,8 +410,10 @@ long long video_tela_desenhar(AVFrame *quadro) {
         dkCmdBufBindBlendStates(g_cmd, 0, &bs, 1);
         DkShader const *sh[] = {&g_sh_vertice, &g_sh_sobre};
         dkCmdBufBindShaders(g_cmd, DkStageFlag_GraphicsMask, sh, 2);
-        // Texto em pixels exatos (1280x720 na tela de 1280x720)
-        dkCmdBufBindTexture(g_cmd, DkStage_Fragment, 2, dkMakeTextureHandle(IMG_SOBRE, AMOST_PERTO));
+        // Texto em pixels exatos na tela de 1280x720; em 1080p a camada (1280x720)
+        // é esticada 1,5x, com filtro para não serrilhar
+        dkCmdBufBindTexture(g_cmd, DkStage_Fragment, 2,
+                            dkMakeTextureHandle(IMG_SOBRE, g_tela_l == 1280 ? AMOST_PERTO : AMOST_LINEAR));
         dkCmdBufDraw(g_cmd, DkPrimitive_TriangleStrip, 4, 1, 0, 0);
     }
 

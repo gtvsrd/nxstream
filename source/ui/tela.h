@@ -94,6 +94,27 @@ uint32_t *ui_decodificar_capa(const uint8_t *dados, size_t tam, int w, int h);
 void ui_menu_video(uint32_t *pixels, int passo, const char *titulo, const char *subtitulo,
                    const char *const *itens, int total, int selecionado, const char *rodape);
 
+// Configurações (fase 5, v0.16.0): cartão com uma linha por ajuste (nome à
+// esquerda, valor com setas à direita) e a explicação do ajuste selecionado.
+// Fora do jogo, ui_definir_ajustes() o põe por cima da tela atual (NULL fecha);
+// no jogo, a sobreposição chama ui_ajustes_cartao().
+#define UI_AJUSTES_MAX 6
+typedef struct {
+    char nome[48];
+    char valor[48];
+} UiAjuste;
+typedef struct {
+    char     titulo[48], subtitulo[96];
+    UiAjuste itens[UI_AJUSTES_MAX];
+    int      total, selecionado;
+    char     ajuda[220];
+    char     rodape[96];
+} UiAjustes;
+void ui_definir_ajustes(const UiAjustes *a);
+void ui_ajustes_cartao(uint32_t *pixels, int passo, const UiAjustes *a);
+// "ZR Configurações" no canto de baixo à esquerda (depois do login)
+void ui_definir_dica_ajustes(bool sim);
+
 // Estatísticas por cima do vídeo (v0.10.6): cartão no canto de cima à esquerda.
 #define UI_HIST 60
 typedef struct {
