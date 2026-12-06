@@ -82,7 +82,7 @@ Cada fase termina com um `.nro` testado no Switch antes de seguir para a próxim
 | **2c.3** | Imagem: desenhar os quadros na tela (GPU) | A tela do Xbox aparece no Switch (sem controle e sem som) | ✅ v0.7.2: imagem certa, menu e estatísticas, 8+ min sem travadas (nível de preto em teste junto com a fase 3) |
 | **3** | Controle + áudio | Jogar normalmente; teste de rajada de botões sem queda | ✅ v0.8.1: 21 min jogando, controle e botão Xbox, som até o fim, sem quedas (v0.8.2: áudio sem cortes por diferença de relógio) |
 | **4** | Reconexão completa + HOME sem pausar | Sleep/resume, queda do Wi-Fi por alguns segundos e sessão longa (1h+) sem fechar o app; apertar HOME e voltar sem perder a conexão | 🧪 v0.9.0 em teste (uso no dia a dia) |
-| **5** | Vibração, configurações (qualidade, deadzone, mapeamento), acabamento | Uso normal do dia a dia | Vibração na v0.15.0 (em teste) |
+| **5** | Vibração, configurações (qualidade, deadzone, mapeamento), acabamento | Uso normal do dia a dia | Vibração na v0.15.0 (confirmada na nuvem, modo portátil) |
 
 A fase 2 é a mais pesada e arriscada, porque junta WebRTC, criptografia e decodificação de vídeo. Por isso foi dividida em 2a, 2b e 2c.
 

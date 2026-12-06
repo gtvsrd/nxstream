@@ -116,7 +116,7 @@ On the console list, **−** opens a WebRTC diagnostic and **X** signs out.
 | 2 | Streaming session, WebRTC connection, hardware decoding, video on screen | ✅ Done |
 | 3 | Controller and audio | ✅ Done |
 | 4 | Reconnection (sleep, network loss, token renewal) and HOME without pausing | 🧪 Testing in daily use |
-| 5 | Rumble, settings (quality, deadzone, button mapping), polish | 🚧 Rumble done (testing); settings next |
+| 5 | Rumble, settings (quality, deadzone, button mapping), polish | 🚧 Rumble done; settings next |
 
 **Cloud gaming (xCloud)** — details in [docs/XCLOUD.md](docs/XCLOUD.md)
 
