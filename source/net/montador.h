@@ -41,6 +41,9 @@ typedef struct {
     unsigned long quadros_perdidos; // quadros descartados por falta de pacote
     unsigned long esperando_chave;  // quadros descartados esperando um quadro-chave
     unsigned long pedidos_chave;
+    unsigned long esperas;          // vezes que a imagem parou esperando um quadro-chave
+    unsigned long esperas_longas;   // ... por mais de 1 s
+    double espera_max_s, espera_total_s;
 } MontadorEstat;
 
 typedef struct Montador Montador;
@@ -57,3 +60,7 @@ void montador_estat(const Montador *m, MontadorEstat *e);
 #define MONTADOR_NACK_MAX      3
 #define MONTADOR_DESISTIR      0.160 // sem o pacote até aqui: quadro perdido
 #define MONTADOR_PLI_INTERVALO 0.250
+// v0.16.2: enquanto espera o quadro-chave, pede de novo a cada meio segundo.
+// No log de 09/12 (Balatro na nuvem, à noite) um pedido só, ignorado ou perdido,
+// deixava a imagem parada até o quadro-chave periódico (30 s).
+#define MONTADOR_PLI_REPETIR   0.500

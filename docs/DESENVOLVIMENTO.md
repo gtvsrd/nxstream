@@ -61,6 +61,7 @@ Lista do que falta testar no Switch, em ordem de prioridade. Quando um teste é 
 
 | Versão | Teste | O que fazer | O que observar no log |
 |---|---|---|---|
+| v0.16.2 | Imagem parada na nuvem | Jogar na nuvem à noite (quando o Balatro travou), de preferência o mesmo jogo | Linha `conexao: imagem parada N vez(es) ... maior X s` no fim; `parada Nx (max X s)` nas estatísticas. O esperado é a maior parada cair de ~30 s para 1 a 2 s |
 | v0.16.1 | Quatro abas | L/R por todas as abas, nos dois sentidos, inclusive apertando várias vezes durante um carregamento | `main: troca para a aba ...`; a aba certa acende e abre |
 | v0.16.1 | Aba Configurações | Mudar cada item e abrir o app de novo | `main: configuracoes salvas (...)` a cada mudança e `main: configuracoes lidas (...)` na abertura |
 | v0.16.1 | Aba Perfil | Abrir o Perfil logo depois de abrir o app (na aba Consoles), ver gamerscore, servidor e recentes; A num jogo; X para sair da conta (cancelar) | `auth: foto do perfil encontrada, gamerscore sim`; `main: perfil: jogar ...` seguido da sessão da nuvem daquele jogo |
@@ -470,6 +471,8 @@ O console e a nuvem mandam no canal `input` um relatório de vibração (tipo 12
 **Log de 04/12 (v0.15.0, nuvem).** A nuvem manda ~17 relatórios de vibração por segundo, sempre com duração 2550 ms, atraso 0 e 235 repetições; só os motores mudam (o 1º veio zerado, os seguintes com o motor esquerdo entre 17 e 20 %). A v0.15.1 ignora as repetições quando não há atraso: se o relatório de parar se perdesse, o controle ficaria 10 min vibrando; agora fica no máximo 2,5 s. Abrindo direto na aba Nuvem, o acesso ao console não foi pedido (v0.14.1 confirmada).
 
 **Log de 06/12 (v0.15.1, nuvem).** Gears of War: E-Day, 12,5 min a 60 fps, 0 erros de decodificação, 0 quadros perdidos; 4424 relatórios de vibração. O usuário confirmou: o Switch vibra junto com o jogo e a força ficou boa (modo portátil, intensidade 1,0).
+
+**Log de 09/12 (v0.15.1, Balatro na nuvem).** De manhã, 23 min sem problema (0 quadros perdidos). À noite, 44 min "injogáveis": a rede perdeu ~0,7 % dos pacotes em rajadas (contra 0,03 % de manhã); o NACK recuperou 8867 de ~9100, mas 185 quadros se perderam, e cada perda deixava a imagem parada até chegar um quadro-chave. Foram 14261 quadros descartados esperando quadro-chave (~4 min de imagem parada), com paradas de 10 a 30 s: o pedido de quadro-chave (PLI, RTCP por UDP) saía uma vez só e, ignorado ou perdido, a imagem só voltava com o quadro-chave periódico (a cada 30 s). A v0.16.2 pede de novo a cada 0,5 s enquanto a imagem está parada e manda o pedido também pelo canal control (confiável), como o cliente web de referência (`videoKeyframeRequested`).
 
 **Queda da internet (log de 04/12).** No meio do jogo da nuvem a internet caiu por ~7 min (o Switch voltou com outro IP: o roteador reiniciou). As 5 tentativas de reconexão se esgotaram em 15 s ("Couldn't resolve host") e o erro dizia "Não foi possível reconectar ao console". A v0.15.1 separa as mensagens da nuvem e do console e, quando a falha é de rede, espera a internet voltar (teste a cada 3 s, até 10 min) com a tela "O Switch está sem internet"; quando ela volta, tenta retomar o jogo da nuvem e, se não der, abre uma sessão nova sozinha.
 

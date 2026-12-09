@@ -31,6 +31,9 @@ struct Montador {
     bool ressincronizar; // perdeu o começo de um quadro: espera um marcador
     int faltando;        // slots marcados como faltando (atalho para o NACK)
     double t_pli;
+    double t_espera; // quando começou a esperar o quadro-chave (depois de uma perda)
+    bool espera_contando;
+    double t_agora;  // do pacote sendo tratado (entregar() não recebe o relógio)
     uint8_t *quadro;
     size_t cap;
     MontadorEstat est;
@@ -85,6 +88,28 @@ static void limpar(Montador *m, uint16_t seq) {
 static void descartar(Montador *m, uint16_t de, uint16_t ate) {
     for (uint16_t s = de; dif(s, ate) <= 0; s++)
         limpar(m, s);
+}
+
+// Imagem parada a partir de agora até o próximo quadro-chave (perda no meio do jogo)
+static void comecar_espera(Montador *m, double agora) {
+    m->esperando_chave = true;
+    if (!m->espera_contando && m->est.quadros > 0) {
+        m->espera_contando = true;
+        m->t_espera = agora;
+        m->est.esperas++;
+    }
+}
+
+static void terminar_espera(Montador *m, double agora) {
+    if (!m->espera_contando)
+        return;
+    m->espera_contando = false;
+    double d = agora - m->t_espera;
+    m->est.espera_total_s += d;
+    if (d > m->est.espera_max_s)
+        m->est.espera_max_s = d;
+    if (d > 1.0)
+        m->est.esperas_longas++;
 }
 
 static void pedir_chave(Montador *m, double agora) {
@@ -165,6 +190,7 @@ static void entregar(Montador *m, uint16_t de, uint16_t ate) {
         return;
     }
     m->esperando_chave = false;
+    terminar_espera(m, m->t_agora);
     if (n && m->saida.quadro) {
         m->est.quadros++;
         m->saida.quadro(m->quadro, n, ts, idr, m->saida.u);
@@ -260,7 +286,7 @@ static void avancar(Montador *m, double agora) {
             if (!vencido && !cheio)
                 return; // ainda pode chegar
             m->est.quadros_perdidos++;
-            m->esperando_chave = true;
+            comecar_espera(m, agora);
             pedir_chave(m, agora);
             // Pula até depois do próximo marcador presente (fim do quadro quebrado)
             m->ressincronizar = true;
@@ -304,6 +330,10 @@ void montador_pacote(Montador *m, const uint8_t *p, size_t n, double agora) {
         m->esperando_chave = true; // sem quadro-chave o decodificador não começa
     }
     m->ssrc = ssrc;
+    m->t_agora = agora;
+    // Ainda sem o quadro-chave depois de uma perda: pede de novo (v0.16.2)
+    if (m->espera_contando && agora - m->t_pli >= MONTADOR_PLI_REPETIR)
+        pedir_chave(m, agora);
 
     int16_t d = dif(seq, m->proximo);
     if (d < 0) { // já entregue ou descartado
@@ -314,7 +344,7 @@ void montador_pacote(Montador *m, const uint8_t *p, size_t n, double agora) {
         descartar(m, m->proximo, m->maior);
         m->proximo = seq;
         m->maior = (uint16_t)(seq - 1);
-        m->esperando_chave = true;
+        comecar_espera(m, agora);
         m->ressincronizar = false;
         pedir_chave(m, agora);
     }

@@ -477,12 +477,21 @@ static void ao_rtcp_montador(const uint8_t *dados, size_t tam, void *u) {
     }
 }
 
+// v0.16.2: além do PLI (RTCP, UDP: pode se perder ou ser ignorado), o pedido
+// vai pelo canal control, que é confiável. É o que o cliente web de referência
+// usa (xbox-xcloud-player, channel/control.ts: videoKeyframeRequested).
+static void pedir_chave_controle(void) {
+    static const char msg[] = "{\"message\":\"videoKeyframeRequested\",\"ifrRequested\":true}";
+    enviar(CANAL_CONTROL, msg, (int)sizeof msg - 1);
+}
+
 static void ao_pedir_chave_montador(void *u) {
     (void)u;
     int tr = g_trilha_video;
     if (tr < 0)
         return;
     rtcRequestKeyframe(tr);
+    pedir_chave_controle();
     pthread_mutex_lock(&g_trava);
     g_estado.pedidos_quadro_chave++;
     pthread_mutex_unlock(&g_trava);
@@ -496,6 +505,7 @@ void conexao_pedir_quadro_chave(void) {
     if (g_trilha_video < 0)
         return;
     int rc = rtcRequestKeyframe(g_trilha_video);
+    pedir_chave_controle();
     pthread_mutex_lock(&g_trava);
     g_estado.pedidos_quadro_chave++;
     pthread_mutex_unlock(&g_trava);
@@ -658,6 +668,9 @@ void conexao_encerrar(void) {
                 "%lu atrasados, %lu quadros perdidos, %lu descartados esperando quadro-chave",
                 r.pacotes, r.perdidos, r.recuperados, r.nacks, r.fora_de_ordem, r.atrasados, r.quadros_perdidos,
                 r.esperando_chave);
+        if (r.esperas) // v0.16.2: quanto tempo a imagem ficou parada esperando quadro-chave
+            LOG("conexao: imagem parada %lu vez(es), %lu por mais de 1 s; maior %.1f s, total %.0f s, %lu pedidos de "
+                "quadro-chave", r.esperas, r.esperas_longas, r.espera_max_s, r.espera_total_s, r.pedidos_chave);
         montador_liberar(g_montador);
         g_montador = NULL;
     }

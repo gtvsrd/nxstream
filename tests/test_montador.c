@@ -153,6 +153,27 @@ int main(void) {
     CHECAR(e.esperando_chave == 3);                   // 405, 406 e 407 descartados até o IDR
     montador_liberar(m);
 
+    puts("montador: imagem parada pede o quadro-chave de novo (v0.16.2)");
+    m = novo();
+    idr(m, 500, 1, 0);
+    enviar(m, 504, 2, true, P, sizeof P, 0.016);      // 503 faltando
+    enviar(m, 505, 3, true, P, sizeof P, 0.200);      // desiste: 1º pedido
+    CHECAR(g_plis == 1);
+    uint16_t sq = 506;
+    for (double t = 0.216; t < 1.4; t += 0.016)       // o quadro-chave não vem
+        enviar(m, sq++, 4, true, P, sizeof P, t);
+    CHECAR(g_plis == 3);                              // de novo em 0,7 s e 1,2 s
+    idr(m, sq, 5, 1.45);
+    CHECAR(g_idrs == 2);
+    montador_estat(m, &e);
+    CHECAR(e.esperas == 1 && e.esperas_longas == 1);
+    CHECAR(e.espera_max_s > 1.2 && e.espera_max_s < 1.3);
+    enviar(m, (uint16_t)(sq + 3), 6, true, P, sizeof P, 1.47); // depois do IDR: sem pedidos
+    for (double t = 1.5; t < 2.5; t += 0.1)
+        enviar(m, (uint16_t)(sq + 4 + (int)((t - 1.5) * 10)), 7, true, P, sizeof P, t);
+    CHECAR(g_plis == 3);
+    montador_liberar(m);
+
     puts("montador: virada da sequência (65535 -> 0)");
     m = novo();
     idr(m, 65534, 1, 0);                              // 65534, 65535, 0
