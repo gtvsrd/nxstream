@@ -162,7 +162,7 @@ int main(void) {
     uint16_t sq = 506;
     for (double t = 0.216; t < 1.4; t += 0.016)       // o quadro-chave não vem
         enviar(m, sq++, 4, true, P, sizeof P, t);
-    CHECAR(g_plis == 3);                              // de novo em 0,7 s e 1,2 s
+    CHECAR(g_plis == 2);                              // de novo em 0,95 s
     idr(m, sq, 5, 1.45);
     CHECAR(g_idrs == 2);
     montador_estat(m, &e);
@@ -171,7 +171,7 @@ int main(void) {
     enviar(m, (uint16_t)(sq + 3), 6, true, P, sizeof P, 1.47); // depois do IDR: sem pedidos
     for (double t = 1.5; t < 2.5; t += 0.1)
         enviar(m, (uint16_t)(sq + 4 + (int)((t - 1.5) * 10)), 7, true, P, sizeof P, t);
-    CHECAR(g_plis == 3);
+    CHECAR(g_plis == 2);
     montador_liberar(m);
 
     puts("montador: virada da sequência (65535 -> 0)");

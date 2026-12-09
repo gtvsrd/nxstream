@@ -485,8 +485,21 @@ static void pedir_chave_controle(void) {
     enviar(CANAL_CONTROL, msg, (int)sizeof msg - 1);
 }
 
+// v0.16.3: o montador roda na thread da rede, dentro do callback da trilha de
+// vídeo e com g_trava_video presa. Na v0.16.2 o pedido saía dali mesmo (PLI e
+// mensagem no canal control) e o app parou de vez 1 min depois de começar,
+// com os pedidos frequentes (log de 09/12, 19:17). Agora o callback só marca, e
+// a thread principal manda o pedido no próximo conexao_ler() (a cada quadro).
+static volatile int g_chave_pendente;
+
 static void ao_pedir_chave_montador(void *u) {
     (void)u;
+    __atomic_store_n(&g_chave_pendente, 1, __ATOMIC_RELEASE);
+}
+
+static void atender_pedido_chave(void) {
+    if (!__atomic_exchange_n(&g_chave_pendente, 0, __ATOMIC_ACQ_REL))
+        return;
     int tr = g_trilha_video;
     if (tr < 0)
         return;
@@ -517,6 +530,7 @@ void conexao_pedir_quadro_chave(void) {
 // ---------------------------------------------------------------------------
 bool conexao_criar(void) {
     conexao_encerrar();
+    __atomic_store_n(&g_chave_pendente, 0, __ATOMIC_RELEASE);
     pthread_mutex_lock(&g_trava);
     memset(&g_estado, 0, sizeof g_estado);
     pthread_mutex_unlock(&g_trava);
@@ -622,6 +636,7 @@ int conexao_adicionar_remotos(const XCandidatos *r) {
 }
 
 void conexao_ler(ConexaoEstado *copia) {
+    atender_pedido_chave(); // thread principal (ver ao_pedir_chave_montador)
     pthread_mutex_lock(&g_trava);
     *copia = g_estado;
     pthread_mutex_unlock(&g_trava);

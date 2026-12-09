@@ -52,7 +52,9 @@ void log_fechar(void) {
 
 void log_msg(const char *fmt, ...) {
     // Monta a linha inteira antes de escrever, para nada se misturar
-    char linha[8192]; // cabe um SDP inteiro (oferta e resposta do console)
+    // Cabe um SDP inteiro. v0.16.3: por thread (TLS) em vez de na pilha: o LOG
+    // também roda nas threads da libdatachannel, de pilha curta e já funda
+    static __thread char linha[8192];
     time_t agora = time(NULL);
     struct tm t;
     localtime_r(&agora, &t);

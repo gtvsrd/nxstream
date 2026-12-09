@@ -19,6 +19,7 @@
 - **v0.11.1**: carga da nuvem mais rápida (gzip, nomes no SD): 2ª abertura em 5,7 s.
 - **v0.11.4**: grava no log o motivo quando o Xbox encerra a conexão.
 - **v0.14.0**: xCloud fase X4 (experimento): depois de uma queda, tenta voltar à mesma sessão da nuvem antes de abrir uma nova.
+- **v0.16.3**: o app parou de vez com a v0.16.2: o pedido de quadro-chave passa a sair da thread principal, com intervalos maiores; buffer do log fora da pilha.
 - **v0.16.2**: imagem parada por muito tempo depois de perdas na rede (Balatro na nuvem, 09/12): o pedido de quadro-chave se repete a cada 0,5 s e vai também pelo canal control.
 - **v0.16.1**: quatro abas no topo (Consoles, Nuvem, Configurações, Perfil). Configurações virou aba (sai o ZR); Perfil com foto, gamertag, gamerscore, acesso e servidor da nuvem, jogados recentemente (A joga) e sair da conta.
 - **v0.16.0**: configurações (ZR em qualquer tela e no menu do jogo): força da vibração, botões pela posição ou pelo nome, zona morta dos analógicos e 1080p na TV.
