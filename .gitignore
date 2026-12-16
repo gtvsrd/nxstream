@@ -13,3 +13,4 @@ tests/test_montador
 tests/test_vibracao
 tests/test_ajustes
 tests/ui/capa_teste.jpg
+tests/test_jitter

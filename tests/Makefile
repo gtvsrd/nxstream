@@ -25,15 +25,19 @@ test_montador: test_montador.c ../source/net/montador.c ../source/net/montador.h
 test_vibracao: test_vibracao.c ../source/input/vibracao.c ../source/input/vibracao.h
 	$(CC) $(CFLAGS) -o $@ test_vibracao.c ../source/input/vibracao.c -lm
 
+test_jitter: test_jitter.c ../source/media/jitter.c ../source/media/jitter.h
+	$(CC) $(CFLAGS) -o $@ test_jitter.c ../source/media/jitter.c
+
 test_ajustes: test_ajustes.c ../source/core/ajustes.c ../source/core/ajustes.h
 	$(CC) $(CFLAGS) -o $@ test_ajustes.c ../source/core/ajustes.c ../third_party/cjson/cJSON.c -lm
 
-run: test_parse test_input test_montador test_vibracao test_ajustes test_ajustes
+run: test_parse test_input test_montador test_vibracao test_ajustes test_jitter
 	./test_parse
 	./test_input
 	./test_montador
 	./test_vibracao
 	./test_ajustes
+	./test_jitter
 
 clean:
-	rm -f test_parse test_input test_montador test_vibracao test_ajustes teste_token.json teste_token.json.tmp
+	rm -f test_parse test_input test_montador test_vibracao test_ajustes test_jitter teste_token.json teste_token.json.tmp

@@ -540,6 +540,7 @@ bool conexao_criar(void) {
     // Se falhar, a conexão segue (a tela mostra o motivo; o log também).
     decod_iniciar();
     audio_iniciar(); // fase 3; sem som a conexão segue (o motivo vai para o log)
+    vibracao_zerar_contagem();
 
     rtcConfiguration cfg;
     memset(&cfg, 0, sizeof cfg);
@@ -679,10 +680,10 @@ void conexao_encerrar(void) {
         MontadorEstat r;
         montador_estat(g_montador, &r);
         if (r.pacotes)
-            LOG("conexao: rede: %lu pacotes, %lu buracos, %lu recuperados por NACK (%lu NACKs), %lu fora de ordem, "
-                "%lu atrasados, %lu quadros perdidos, %lu descartados esperando quadro-chave",
-                r.pacotes, r.perdidos, r.recuperados, r.nacks, r.fora_de_ordem, r.atrasados, r.quadros_perdidos,
-                r.esperando_chave);
+            LOG("conexao: rede: %lu pacotes, %lu reordenados, %lu faltaram, %lu recuperados por NACK (%lu NACKs), "
+                "%lu atrasados, %lu duplicados, %lu quadros perdidos, %lu descartados esperando quadro-chave",
+                r.pacotes, r.fora_de_ordem, montador_faltaram(&r), r.recuperados, r.nacks, r.atrasados,
+                r.duplicados, r.quadros_perdidos, r.esperando_chave);
         if (r.esperas) // v0.16.2: quanto tempo a imagem ficou parada esperando quadro-chave
             LOG("conexao: imagem parada %lu vez(es), %lu por mais de 1 s; maior %.1f s, total %.0f s, %lu pedidos de "
                 "quadro-chave", r.esperas, r.esperas_longas, r.espera_max_s, r.espera_total_s, r.pedidos_chave);

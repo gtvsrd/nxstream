@@ -58,6 +58,9 @@ void vibracao_atualizar(PadState *pad, bool permitido);
 void vibracao_definir_escala(float escala);
 // Para os motores e esquece o último relatório (fim da conexão)
 void vibracao_parar(void);
-// Relatórios recebidos desde o início (para o log)
+// Relatórios recebidos nesta conexão (para o log)
 unsigned long vibracao_recebidos(void);
+// Zera a contagem (início de cada conexão, v0.17.0: antes somava a do app inteiro
+// e só a primeira conexão mostrava os primeiros relatórios no log)
+void vibracao_zerar_contagem(void);
 #endif

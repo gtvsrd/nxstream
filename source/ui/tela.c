@@ -1166,14 +1166,12 @@ void ui_estatisticas_video(uint32_t *pixels, int passo, const UiEstatisticas *e)
     linha_est(lx, ly, lw, "Áudio", buf, !e->audio_ativo ? COR_ERRO : e->audio_perdidos ? COR_AVISO : COR_VERDE);
     ly += 32;
 
-    // Rede: o que o montador consertou (fora de ordem, NACK) e o que se perdeu
-    {
-        unsigned long pct = e->rede_pacotes ? e->rede_fora_de_ordem * 100 / e->rede_pacotes : 0;
-        snprintf(buf, sizeof buf, "%lu%% desordem · %lu reenv. · %lu perdas", pct, e->rede_recuperados,
-                 e->rede_quadros_perdidos);
-        linha_est(lx, ly, lw, "Rede", buf, e->rede_quadros_perdidos ? COR_AVISO : COR_VERDE);
-        ly += 32;
-    }
+    // Rede: o que faltou, o que o montador recuperou (NACK) e o que se perdeu.
+    // v0.17.0: sem a "% desordem" (na nuvem passava de 25% sem problema nenhum)
+    snprintf(buf, sizeof buf, "%lu faltaram · %lu reenv. · %lu perdas", e->rede_faltaram, e->rede_recuperados,
+             e->rede_quadros_perdidos);
+    linha_est(lx, ly, lw, "Rede", buf, e->rede_quadros_perdidos ? COR_AVISO : COR_VERDE);
+    ly += 32;
 
     // Conexão
     bool ka_ok = e->keepalive_status >= 200 && e->keepalive_status < 300;

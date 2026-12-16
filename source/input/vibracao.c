@@ -93,6 +93,12 @@ void vibracao_receber(const Vibracao *v) {
             v->motor_dir, v->gatilho_esq, v->gatilho_dir, v->duracao_ms, v->atraso_ms, v->repeticoes);
 }
 
+void vibracao_zerar_contagem(void) {
+    pthread_mutex_lock(&g_trava);
+    g_recebidos = 0;
+    pthread_mutex_unlock(&g_trava);
+}
+
 unsigned long vibracao_recebidos(void) {
     pthread_mutex_lock(&g_trava);
     unsigned long n = g_recebidos;

@@ -53,6 +53,13 @@ void montador_liberar(Montador *m);
 // Um pacote RTP já decifrado. agora = segundos (relógio monotônico).
 void montador_pacote(Montador *m, const uint8_t *pacote, size_t tam, double agora);
 void montador_estat(const Montador *m, MontadorEstat *e);
+// Pacotes que faltaram de verdade: precisaram de NACK ou se perderam. Os que só
+// chegaram fora de ordem (antes do NACK) não contam. v0.17.0: na nuvem, ~28% dos
+// pacotes chegam fora de ordem mesmo com a rede perfeita (log de 28/11 a 12/12:
+// 0 quadros perdidos), e o "buracos" antigo parecia um problema que não era.
+static inline unsigned long montador_faltaram(const MontadorEstat *e) {
+    return e->perdidos > e->fora_de_ordem ? e->perdidos - e->fora_de_ordem : 0;
+}
 
 // Tempos (segundos), expostos para os testes
 #define MONTADOR_NACK_PRIMEIRO 0.010 // espera um pouco: pode ser só fora de ordem

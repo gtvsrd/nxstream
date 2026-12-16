@@ -110,6 +110,7 @@ int main(void) {
     CHECAR(g_rtcps == 0);                              // chegou antes do 1º NACK
     montador_estat(m, &e);
     CHECAR(e.fora_de_ordem == 1 && e.recuperados == 0 && e.quadros_perdidos == 0);
+    CHECAR(montador_faltaram(&e) == 0); // só fora de ordem: não faltou nada
     montador_liberar(m);
 
     puts("montador: perdido, NACK e recuperado");
@@ -131,6 +132,7 @@ int main(void) {
     CHECAR(g_quadros == 3 && g_plis == 0);            // quadro 2 e, em seguida, o 3
     montador_estat(m, &e);
     CHECAR(e.perdidos == 2 && e.recuperados == 2 && e.nacks == 1);
+    CHECAR(montador_faltaram(&e) == 2);
     montador_liberar(m);
 
     puts("montador: NACK repetido e desistência");

@@ -94,6 +94,9 @@ static void ao_evento_do_sistema(AppletHookType tipo, void *param) {
             g_em_foco = em_foco;
             break;
         }
+        case AppletHookType_OnExitRequest:
+            LOG("sistema: pedido para fechar o app (HOME); encerrando a sessao antes");
+            break;
         case AppletHookType_OnOperationMode:
             LOG("sistema: modo = %s", appletGetOperationMode() == AppletOperationMode_Console
                                           ? "dock" : "portatil");
@@ -462,7 +465,12 @@ static u64 quadro(bool *fechar) {
     } else if (g_console_ativo) {
         consoleUpdate(NULL);
     }
-    if (!appletMainLoop()) {
+    // v0.17.0: o pedido de fechar fica valendo. appletMainLoop() só devolve
+    // falso uma vez, e algumas esperas curtas ignoram o aviso; a próxima tela
+    // que olhar já sai.
+    static bool pedido_fechar = false;
+    if (pedido_fechar || !appletMainLoop()) {
+        pedido_fechar = true;
         *fechar = true;
         return 0;
     }
@@ -2405,18 +2413,21 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     }
                     if (escrever) {
                         t_log_escrito = agora;
+                        // v0.17.0: "reordenados" chegaram fora de ordem mas a tempo (na nuvem
+                        // são ~28% dos pacotes mesmo com a rede perfeita, sem prejuízo);
+                        // "faltaram" é o que precisou de NACK ou se perdeu.
                         LOG("main: video %.0f fps, %.1f Mbps, %lu quadros, %lu chave, %dx%d | decod %.0f/s, "
                             "%.1f ms (max %.1f), %lu erros, %lu descartados | tela %lu pulados, %lu repetidos | "
-                            "audio %lu pacotes, %lu perdidos, fila %d ms, %lu faltas, %lu cortados ms, "
-                            "%lu+ %lu- blocos | rede %lu buracos, %lu recuperados, %lu fora de ordem, "
-                            "%lu quadros perdidos, parada %lux (max %.1f s) | vibracao %lu",
+                            "audio %lu pacotes, %lu perdidos, %lu refeitos, fila %d/%d ms, %lu faltas, "
+                            "%lu cortados ms, %lu+ %lu- blocos | rede %lu reordenados, %lu faltaram, "
+                            "%lu recuperados, %lu quadros perdidos, parada %lux (max %.1f s) | vibracao %lu",
                             fps, mbps, e.quadros, e.quadros_chave,
                             e.sps_valido ? e.sps.largura : 0, e.sps_valido ? e.sps.altura : 0,
                             fps_decod, d.ms_medio, d.ms_maximo, d.erros, d.descartados, d.nao_exibidos,
-                            d.repetidos, a.pacotes, a.perdidos, a.fila_ms, a.faltas, a.descartados_ms,
-                            a.acelerados, a.desacelerados, e.rede.perdidos, e.rede.recuperados,
-                            e.rede.fora_de_ordem, e.rede.quadros_perdidos, e.rede.esperas, e.rede.espera_max_s,
-                            vibracao_recebidos());
+                            d.repetidos, a.pacotes, a.perdidos, a.refeitos, a.fila_ms, a.alvo_ms, a.faltas,
+                            a.descartados_ms, a.acelerados, a.desacelerados, e.rede.fora_de_ordem,
+                            montador_faltaram(&e.rede), e.rede.recuperados, e.rede.quadros_perdidos,
+                            e.rede.esperas, e.rede.espera_max_s, vibracao_recebidos());
                     }
                 }
                 // Sem quadro-chave não há como começar a decodificar: pede ao console
@@ -2589,7 +2600,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
             st.audio_perdidos = a.perdidos;
             st.audio_faltas = a.faltas;
             st.rede_pacotes = e.rede.pacotes;
-            st.rede_fora_de_ordem = e.rede.fora_de_ordem;
+            st.rede_faltaram = montador_faltaram(&e.rede);
             st.rede_recuperados = e.rede.recuperados;
             st.rede_quadros_perdidos = e.rede.quadros_perdidos;
             st.keepalive_status = status_keepalive;
@@ -3497,6 +3508,10 @@ int main(int argc, char *argv[]) {
     appletHook(&cookie, ao_evento_do_sistema, NULL);
     // Fase 4: HOME não pausa o app (o stream continua); o repouso pausa sempre.
     appletSetFocusHandlingMode(AppletFocusHandlingMode_NoSuspend);
+    // v0.17.0: fechar pelo HOME não mata o app na hora: appletMainLoop() devolve
+    // falso e o app encerra a sessão (no log de 09/12 a sessão da nuvem ficou
+    // aberta no servidor). Se o app travar, o sistema fecha à força em 15 s.
+    bool saida_travada = appletGetAppletType() == AppletType_Application && R_SUCCEEDED(appletLockExit());
 
     http_definir_ao_terminar(ao_terminar_http);
 
@@ -3601,6 +3616,8 @@ int main(int argc, char *argv[]) {
         http_encerrar();
     }
 
+    if (saida_travada)
+        appletUnlockExit();
     appletUnhook(&cookie);
     log_fechar();
     socketExit();

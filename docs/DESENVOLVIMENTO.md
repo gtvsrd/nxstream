@@ -61,8 +61,10 @@ Lista do que falta testar no Switch, em ordem de prioridade. Quando um teste é 
 
 | Versão | Teste | O que fazer | O que observar no log |
 |---|---|---|---|
-| v0.16.3 | App parando de vez | Jogar na nuvem por 10 min ou mais com a rede ruim (à noite) | O log segue até o fim da sessão; se parar de novo, dizer se a tela congelou ou se o app fechou, e mandar o arquivo de `/atmosphere/crash_reports/` (se houver) |
-| v0.16.2 | Imagem parada na nuvem | Jogar na nuvem à noite (quando o Balatro travou), de preferência o mesmo jogo | Linha `conexao: imagem parada N vez(es) ... maior X s` no fim; `parada Nx (max X s)` nas estatísticas. O esperado é a maior parada cair de ~30 s para 1 a 2 s |
+| v0.17.0 | Som com a rede ruim | Jogar na nuvem à noite por 15 min ou mais (como o Balatro de 09/12) | Nas estatísticas, `fila X/Y ms`: o alvo (Y) sobe quando a rede oscila; no fim, `audio: encerrado (... refeitos pelo FEC, ... ms cortados, alvo da fila ate N ms)`. O esperado é bem menos som cortado que na v0.16.3 (60 s em 22 min) e picotes mais raros |
+| v0.17.0 | Som com a rede boa | Jogar no Xbox de casa por 10 min | Alvo em 40 ms o tempo todo (`fila X/40 ms`) e o som junto com a imagem, como antes |
+| v0.17.0 | Fechar pelo HOME | Durante um jogo (nuvem ou console): HOME, X (fechar o software) | `sistema: pedido para fechar o app (HOME)...`, depois `xapi: sessao encerrada` e `NXStream encerrado` no fim do log |
+| v0.17.0 | Cartão de estatísticas | Ligar as estatísticas num jogo da nuvem | Linha Rede com "faltaram · reenv. · perdas" (sem a porcentagem de desordem) |
 | v0.16.1 | Quatro abas | L/R por todas as abas, nos dois sentidos, inclusive apertando várias vezes durante um carregamento | `main: troca para a aba ...`; a aba certa acende e abre |
 | v0.16.1 | Aba Configurações | Mudar cada item e abrir o app de novo | `main: configuracoes salvas (...)` a cada mudança e `main: configuracoes lidas (...)` na abertura |
 | v0.16.1 | Aba Perfil | Abrir o Perfil logo depois de abrir o app (na aba Consoles), ver gamerscore, servidor e recentes; A num jogo; X para sair da conta (cancelar) | `auth: foto do perfil encontrada, gamerscore sim`; `main: perfil: jogar ...` seguido da sessão da nuvem daquele jogo |
@@ -491,6 +493,27 @@ Arquivo `/switch/NXStream/ajustes.json` (módulo `source/core/ajustes.c`, testad
 | Qualidade na TV | 720p (padrão) ou 1080p; só vale na dock | Na próxima sessão |
 
 1080p: na nuvem, `osName = windows` no `/play` (com `android` vem 720p); no console, a mensagem de dimensões pede 1920x1080. A tela do vídeo (deko3d) passa a ter 1920x1080 e a camada de texto (1280x720) é esticada com filtro.
+
+### Log de 28/11 a 12/12 (v0.13.2 a v0.16.3) e v0.17.0
+
+15 aberturas do app, 20 conexões, ~6,5 h de jogo (2h40 no Xbox de casa, 3h50 na nuvem: Gears of War: E-Day e Balatro).
+
+- ✅ **Xbox de casa:** 93 min sem nenhum pacote, quadro ou áudio perdido (28/11); sessão pronta em 5–9 s. Depois de 48 min de repouso, reconectou em 13 s (29/11).
+- ✅ **v0.16.3, app parando de vez:** três sessões da nuvem à noite com a rede ruim (09/12: 22, 4 e 14 min), o log foi até o fim em todas. A v0.16.2 tinha parado ~1 min depois de conectar.
+- ✅ **v0.16.2, imagem parada:** maior parada de 1,8 s, 1,6 s e 1,1 s (esperado: de ~30 s para 1 a 2 s).
+- ✅ **Abertura pelo álbum** (04/12): mensagem e saída sem erro.
+- ⚠️ **Nuvem à noite (09/12):** a mesma rede que de manhã rodou o Balatro limpo (23 min, 0,5 s de áudio cortado) à noite cortou 91 s de som em 44 min, com 185 quadros perdidos. A piora foi contínua a sessão inteira: rede, não um evento. A fila de áudio com alvo fixo de 40 ms esvaziava a cada atraso (faltas) e, quando os pacotes atrasados chegavam juntos, passava de 150 ms e era cortada. Corrigido na v0.17.0 (abaixo).
+- ⚠️ **Fechar pelo HOME** (09/12, 07:49): o app foi fechado em segundo plano com uma sessão da nuvem aberta, sem `xapi: sessao encerrada`. Corrigido na v0.17.0.
+- ℹ️ **"Fora de ordem" na nuvem:** 27–30% dos pacotes de vídeo chegam fora de ordem mesmo nas sessões perfeitas (0 quadros perdidos, quase nenhum NACK), e no Xbox de casa 0%. É o jeito de o servidor da nuvem mandar, não perda; o áudio não chega fora de ordem. O log e o cartão mostravam isso como "buracos"/"desordem".
+- ℹ️ **Queda da internet** (04/12, v0.15.0): o app tentou por ~1 min e parou; a v0.15.1 já espera a internet voltar por até 10 min (teste pendente acima).
+- ℹ️ **Xbox em repouso** que não atendeu o chamado (02/12, `WNSError ... WaitingForServerToRegister`): a tela de espera do Xbox ligar funcionou.
+- ℹ️ **Fila da nuvem:** estimativa de 10 s que levou 40–53 s (09/12); outra de 535 s (29/11).
+
+**v0.17.0:**
+- **Áudio:** a fila tem um alvo que acompanha a oscilação da chegada dos pacotes nos últimos 4 s (`source/media/jitter.c`, testado no PC em `tests/test_jitter.c`): de 40 ms (rede boa, como antes) a 150 ms. Sobe na hora e desce 5 ms por segundo. O corte passa a ser 120 ms acima do alvo, e a saída acelera 2% quando a fila está 60 ms acima. Depois que a fila esvazia, o som espera juntar o alvo antes de voltar (uma pausa só, em vez de picotar a cada pacote). Pacote perdido: o último da falha é refeito pela correção de erros do Opus (o Xbox manda `useinbandfec=1`), os de antes são inventados pelo Opus como antes. Com a rede ruim o som pode ficar até ~150 ms atrás da imagem; com a rede boa nada muda.
+- **Fechar pelo HOME:** `appletLockExit()`: o sistema avisa o app, que encerra a conexão e a sessão antes de sair (log: `sistema: pedido para fechar o app (HOME)`). Se o app travar, o sistema fecha à força em 15 s.
+- **Estatísticas:** "reordenados" (chegaram fora de ordem a tempo) e "faltaram" (precisaram de NACK ou se perderam) separados no log; o cartão mostra "faltaram · reenv. · perdas". As estatísticas de áudio trazem `refeitos` e `fila X/Y ms` (fila/alvo).
+- **Vibração:** a contagem zera a cada conexão (antes só a primeira conexão do app mostrava os primeiros relatórios no log).
 
 As próximas fases recebem seus checklists aqui quando começarem.
 
