@@ -531,7 +531,8 @@ int main(int argc, char **argv) {
     SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_LINUX_CLASSIC, "0");
-    SDL_SetHint("SDL_LINUX_JOYSTICK", "0");
+    // Um controle ligado neste PC não pode entrar no lugar do simulado
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "0x4e58/0x0001");
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     SDL_VirtualJoystickDesc d;
     SDL_INIT_INTERFACE(&d);
@@ -539,6 +540,8 @@ int main(int argc, char **argv) {
     d.naxes = SDL_GAMEPAD_AXIS_COUNT;
     d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     d.name = "Controle de teste";
+    d.vendor_id = 0x4e58;
+    d.product_id = 0x0001;
     g_pad = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&d));
     for (int e = SDL_GAMEPAD_AXIS_LEFT_TRIGGER; e <= SDL_GAMEPAD_AXIS_RIGHT_TRIGGER; e++)
         SDL_SetJoystickVirtualAxis(g_pad, e, -32768);

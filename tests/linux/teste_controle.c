@@ -56,6 +56,7 @@ static void testar_reserva(void) {
         return;
     }
     ioctl(u, UI_SET_EVBIT, EV_KEY);
+    ioctl(u, UI_SET_EVBIT, EV_ABS);
     for (int b = BTN_SOUTH; b <= BTN_THUMBR; b++)
         ioctl(u, UI_SET_KEYBIT, b);
     static const int EIXOS[] = {ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_Z, ABS_RZ, ABS_HAT0X, ABS_HAT0Y};
@@ -96,6 +97,19 @@ static void testar_reserva(void) {
     int outro = open(no, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     conferir(abriu && outro >= 0, "controle do kernel aberto pelo app e por outro programa");
     if (abriu && outro >= 0) {
+        // Caminho completo da medição do sinal: kernel, SDL e a leitura a cada ms
+        static const int CURSO[] = {4000, 8000, 12000, 16000, -20000, -24000};
+        ler(true);
+        for (int i = 0; i < 6; i++) {
+            struct input_event e[2] = {{.type = EV_ABS, .code = ABS_X, .value = CURSO[i]}, {.type = EV_SYN}};
+            conferir(write(u, e, sizeof e) == sizeof e, "analogico no uinput");
+            for (Uint64 fim = SDL_GetTicks() + (i == 3 ? 150 : 10); SDL_GetTicks() < fim; SDL_Delay(1))
+                ler(true);
+        }
+        const Sinal *s = controle_sinal();
+        printf("       %lu mudancas, %lu pausas, max %.0f ms\n", s->mudancas, s->pausas, s->pausa_max_ms);
+        conferir(s->pausas == 1 && s->pausa_max_ms > 145 && s->pausa_max_ms < 190, "pausa medida no app");
+        emitir(u, EV_ABS, ABS_X, 0);
         ler(true);
         teclas_vistas(outro);
         emitir(u, EV_KEY, BTN_THUMBL, 1);
@@ -133,6 +147,53 @@ static void testar_reserva(void) {
     close(u);
 }
 
+// --- Medição do sinal: horas inventadas, uma leitura por ms
+static double g_ms = 1000;
+static void passar(Sinal *s, int ms) { // o app lê e nada mudou
+    int v[SINAL_EIXOS];
+    memcpy(v, s->valor, sizeof v);
+    for (; ms > 0; ms--)
+        sinal_ler(s, v, s->botoes, (uint64_t)(++g_ms * 1e6));
+}
+static double ir(Sinal *s, int x) {
+    int v[SINAL_EIXOS] = {x};
+    return sinal_ler(s, v, s->botoes, (uint64_t)(++g_ms * 1e6));
+}
+static void mover(Sinal *s, int de, int ate, int passos) { // o controle envia a cada 8 ms
+    for (int i = 1; i <= passos; i++) {
+        ir(s, de + (ate - de) * i / passos);
+        passar(s, 7);
+    }
+}
+static void testar_sinal(void) {
+    Sinal s = {0};
+    for (int i = 0; i < 20; i++) { // vai e volta depressa, parando no centro e no fim do curso
+        mover(&s, 0, 32767, 5);
+        passar(&s, 300);
+        mover(&s, 32767, 0, 5);
+        passar(&s, 700);
+    }
+    mover(&s, 0, 15000, 5);
+    passar(&s, 900); // segurado no meio, e depois segue sem salto
+    mover(&s, 15000, 32767, 6);
+    int v[SINAL_EIXOS] = {32767};
+    for (int i = 1; i <= 30; i++) {
+        passar(&s, 120);
+        sinal_ler(&s, v, i & 1, (uint64_t)(++g_ms * 1e6));
+    }
+    conferir(!s.pausas, "sinal bom nao acusa pausa");
+    conferir(sinal_ritmo_ms(&s) > 7.9 && sinal_ritmo_ms(&s) < 8.1, "ritmo dos envios");
+
+    memset(&s, 0, sizeof s);
+    mover(&s, 0, 16000, 5);
+    passar(&s, 192);
+    double ms = ir(&s, -20000);
+    conferir(s.pausas == 1 && ms > 199 && ms < 201, "pausa no meio do movimento");
+    mover(&s, -20000, -16000, 5);
+    g_ms += 200; // o app travou, não o controle
+    conferir(ir(&s, 16000) == 0 && s.pausas == 1, "atraso do proprio app nao conta");
+}
+
 int main(void) {
     log_iniciar(NULL, getenv("DETALHES") != NULL);
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // o teste não tem janela
@@ -148,6 +209,7 @@ int main(void) {
     d.RumbleTriggers = ao_gatilhos;
     SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
     conferir(id && controle_abrir(id), "controle virtual aberto");
+    testar_sinal();
     SDL_Joystick *j = SDL_GetJoystickFromID(id);
     for (int e = SDL_GAMEPAD_AXIS_LEFT_TRIGGER; e <= SDL_GAMEPAD_AXIS_RIGHT_TRIGGER; e++)
         SDL_SetJoystickVirtualAxis(j, e, -32768); // gatilhos soltos

@@ -4,6 +4,7 @@
 // vibração (input/vibracao.h). Thread principal, fora vibracao_receber().
 #pragma once
 #include "input/controle.h"
+#include "linux/sinal.h"
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 
@@ -17,4 +18,5 @@ bool controle_mudou(void);                       // algo mudou desde o último c
 // recebem os mesmos botões e reagem no meio do jogo. Fora de foco, volta a todos.
 void controle_reservar(bool sim);
 bool controle_reservado(void);
+const Sinal *controle_sinal(void);               // medição do sinal do controle atual, que vai para o log
 void controle_encerrar(void);

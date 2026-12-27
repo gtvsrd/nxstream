@@ -19,7 +19,7 @@ COMUNS := source/api/xapi.c source/api/xapi_parse.c \
           source/input/pacote_input.c source/input/vibracao.c \
           source/media/decodificador.c source/media/h264_info.c \
           source/net/conexao.c source/net/montador.c source/net/rtc_comum.c \
-          source/core/ajustes.c source/linux/controle.c source/media/audio.c source/media/jitter.c \
+          source/core/ajustes.c source/linux/controle.c source/linux/sinal.c source/media/audio.c source/media/jitter.c \
           third_party/cjson/cJSON.c
 APP    := source/main.c source/linux/inicio.c source/linux/janela.c source/ui/tela.c source/ui/sobreposicao.c \
           source/ui/capas.c source/api/xnuvem.c source/api/xnuvem_parse.c source/net/rtc_diag.c

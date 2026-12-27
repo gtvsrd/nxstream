@@ -62,7 +62,43 @@ static int achar_fd(const char *caminho) {
     return fd;
 }
 
+// ---------------------------------------------------------------------------
+// Sinal do controle, no log: cada pausa (até 40 por controle) e um resumo
+// ---------------------------------------------------------------------------
+static Sinal g_sinal;
+static unsigned long g_sinal_pausas, g_sinal_mudancas; // no último resumo
+static double g_sinal_t;
+
+const Sinal *controle_sinal(void) { return &g_sinal; }
+
+static void sinal_resumo(void) {
+    LOG("controle: sinal: %lu mudancas, ritmo %.1f ms, %lu pausas (max %.0f ms, soma %.1f s)", g_sinal.mudancas,
+        sinal_ritmo_ms(&g_sinal), g_sinal.pausas, g_sinal.pausa_max_ms, g_sinal.pausa_total_ms / 1000);
+    g_sinal_pausas = g_sinal.pausas;
+    g_sinal_mudancas = g_sinal.mudancas;
+    g_sinal_t = agora_s();
+}
+
+static void sinal_medir(void) {
+    if (!g_pad)
+        return;
+    int eixos[SINAL_EIXOS];
+    uint32_t botoes = 0;
+    for (int i = 0; i < SINAL_EIXOS; i++)
+        eixos[i] = SDL_GetGamepadAxis(g_pad, (SDL_GamepadAxis)i);
+    for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT && i < 32; i++)
+        botoes |= (uint32_t)SDL_GetGamepadButton(g_pad, (SDL_GamepadButton)i) << i;
+    double ms = sinal_ler(&g_sinal, eixos, botoes, SDL_GetTicksNS());
+    if (ms > 0 && g_sinal.pausas <= 40)
+        LOG("controle: sinal parado por %.0f ms no meio de um movimento", ms);
+    double dt = agora_s() - g_sinal_t; // resumo: 10 s depois de uma pausa, ou a cada 60 s de uso
+    if ((dt >= 10 && g_sinal.pausas != g_sinal_pausas) || (dt >= 60 && g_sinal.mudancas != g_sinal_mudancas))
+        sinal_resumo();
+}
+
 static void fechar(void) {
+    if (g_pad && g_sinal.mudancas)
+        sinal_resumo();
     if (g_reservado && g_fd >= 0)
         ioctl(g_fd, EVIOCGRAB, 0);
     g_reservado = false;
@@ -81,9 +117,14 @@ bool controle_abrir(SDL_JoystickID id) {
     fechar();
     g_pad = p;
     g_fd = achar_fd(SDL_GetGamepadPath(p));
+    memset(&g_sinal, 0, sizeof g_sinal);
+    g_sinal_pausas = g_sinal_mudancas = 0;
+    g_sinal_t = agora_s();
+    const int barramento = SDL_GetJoystickGUID(SDL_GetGamepadJoystick(p)).data[0]; // BUS_* do kernel
     SDL_PropertiesID props = SDL_GetGamepadProperties(p);
     g_vib_gatilhos = SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false);
-    LOG("controle: %s (vibracao %s, gatilhos %s%s)", SDL_GetGamepadName(p),
+    LOG("controle: %s, %s (vibracao %s, gatilhos %s%s)", SDL_GetGamepadName(p),
+        barramento == BUS_BLUETOOTH ? "Bluetooth" : barramento == BUS_USB ? "USB" : "outra conexao",
         SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false) ? "sim" : "nao",
         g_vib_gatilhos ? "sim" : "nao", g_fd < 0 ? ", nao da para reservar" : "");
     return true;
@@ -186,6 +227,7 @@ bool controle_reservado(void) { return g_reservado; }
 
 void controle_atualizar(bool foco) {
     EstadoControle s;
+    sinal_medir();
     ler_sdl(&s);
     if (!foco)
         memset(&s, 0, sizeof s);
