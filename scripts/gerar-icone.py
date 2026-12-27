@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ícone do app no PC: fundo transparente, contorno fino e escuro na cor oposta (verde em volta do vermelho e vice-versa) e pontas retas.
+"""Ícone do app no PC: fundo transparente, contorno fino cinza-escuro e pontas retas.
 
 Gera assets/logo/NXStream-icone.svg e os PNG. Contra o serrilhado:
   - cada PNG é desenhado várias vezes maior e reduzido, com transição suave nas bordas;
@@ -13,8 +13,7 @@ import subprocess
 import tempfile
 
 PASTA = "assets/logo/"
-VERMELHO, VERDE = "#F0353D", "#2BD46A"
-OPOSTA = {VERMELHO: "#0F6B34", VERDE: "#86141B"}  # borda: a outra cor, escura
+VERMELHO, VERDE, CINZA = "#F0353D", "#2BD46A", "#3A3A3A"
 
 
 def desenho(z):
@@ -41,11 +40,11 @@ def desenho(z):
 
     linhas = []
     for inicio, cor in ((144.6, VERMELHO), (-35.4, VERDE)):
-        for cr, w, sobra in ((OPOSTA[cor], anel + 2 * contorno, contorno), (cor, anel, 0)):
+        for cr, w, sobra in ((CINZA, anel + 2 * contorno, contorno), (cor, anel, 0)):
             linhas.append(f'<path d="{arco(inicio, inicio + 158.3, sobra)}" fill="none" stroke="{cr}" stroke-width="{w:g}"/>')
     for meia, cor in ((n, VERMELHO), (x, VERDE)):
         pontos = " ".join(f"{a:.3f},{b:.3f}" for a, b in meia + [(-a, -b) for a, b in meia])
-        linhas.append(f'<polygon points="{pontos}" fill="{OPOSTA[cor]}" stroke="{OPOSTA[cor]}" '
+        linhas.append(f'<polygon points="{pontos}" fill="{CINZA}" stroke="{CINZA}" '
                       f'stroke-width="{2 * contorno:g}" stroke-linejoin="round"/>')
         linhas.append(f'<polygon points="{pontos}" fill="{cor}"/>')
     corpo = "\n".join("    " + linha for linha in linhas)
