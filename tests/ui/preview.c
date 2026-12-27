@@ -20,8 +20,9 @@ static void salvar(const char *nome) {
 }
 
 static void exemplo_ajustes(UiAjustes *a, int sel, const char *rodape) {
-    static const char *nomes[4] = {"Vibração", "Botões A/B e X/Y", "Zona morta dos analógicos", "Qualidade na TV"};
-    static const char *valores[4] = {"Forte", "Pela posição", "10%", "720p"};
+    static const char *nomes[5] = {"Vibração", "Botões A/B e X/Y", "Zona morta dos analógicos", "Qualidade na TV",
+                                    "Tamanho das capas"};
+    static const char *valores[5] = {"Forte", "Pela posição", "10%", "720p", "Médias"};
     static const char *ajuda[4] = {
         "Força da vibração do controle durante o jogo.", "",
         "Ignora movimentos pequenos dos analógicos. Aumente se o personagem andar ou a câmera girar sozinhos (drift).",
@@ -29,9 +30,9 @@ static void exemplo_ajustes(UiAjustes *a, int sel, const char *rodape) {
     memset(a, 0, sizeof *a);
     snprintf(a->titulo, sizeof a->titulo, "Configurações");
     snprintf(a->subtitulo, sizeof a->subtitulo, "Valem para o console e para a nuvem");
-    a->total = 4;
+    a->total = 5;
     a->selecionado = sel;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         snprintf(a->itens[i].nome, sizeof a->itens[i].nome, "%s", nomes[i]);
         snprintf(a->itens[i].valor, sizeof a->itens[i].valor, "%s", valores[i]);
     }

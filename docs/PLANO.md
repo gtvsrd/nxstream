@@ -19,6 +19,7 @@
 - **v0.11.1**: carga da nuvem mais rápida (gzip, nomes no SD): 2ª abertura em 5,7 s.
 - **v0.11.4**: grava no log o motivo quando o Xbox encerra a conexão.
 - **v0.14.0**: xCloud fase X4 (experimento): depois de uma queda, tenta voltar à mesma sessão da nuvem antes de abrir uma nova.
+- **v0.19.4** (27/12): "Tamanho das capas" nas Configurações (9, 7 ou 5 por linha na aba Nuvem) e ícone do PC sem borda.
 - **v0.19.3** (27/12): borda do ícone do PC cinza-escura, na mesma espessura fina.
 - **v0.19.2** (27/12): borda do ícone do PC mais fina e em tons escuros.
 - **v0.19.1** (27/12): ícone do PC com as bordas na cor oposta: vermelho com borda verde, verde com borda vermelha.

@@ -25,7 +25,7 @@ INCLUDES    := source deps/prefix/include compat/include third_party/cjson
 
 APP_TITLE   := NXStream
 APP_AUTHOR  := gtvsrd
-APP_VERSION := 0.19.3
+APP_VERSION := 0.19.4
 
 #---------------------------------------------------------------------------------
 # Flags de compilação

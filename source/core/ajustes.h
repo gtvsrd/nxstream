@@ -10,6 +10,7 @@
 
 typedef enum { VIB_DESLIGADA, VIB_FRACA, VIB_MEDIA, VIB_FORTE, VIB_NIVEIS } NivelVibracao;
 typedef enum { DEC_AUTOMATICO, DEC_PLACA, DEC_PROCESSADOR, DEC_OPCOES } DecodificadorVideo;
+typedef enum { CAPAS_PEQUENAS, CAPAS_MEDIAS, CAPAS_GRANDES, CAPAS_TAMANHOS } TamanhoCapas;
 #define ZONA_NIVEIS 5 // Desligada, 5, 10, 15, 20 %
 
 typedef struct {
@@ -17,6 +18,7 @@ typedef struct {
     bool botoes_por_nome; // false = pela posição (B do Switch = A do Xbox), como sempre foi
     int  zona_morta;      // 0..ZONA_NIVEIS-1
     bool tv_1080p;        // na dock, pede 1080p (vale na próxima sessão); no Linux, a melhor qualidade
+    int  capas;           // TamanhoCapas, na grade da aba Nuvem
     int  decodificador;   // Linux: DecodificadorVideo
     bool tela_cheia;      // Linux: abre em tela cheia
 } Ajustes;
@@ -32,6 +34,7 @@ int   ajustes_zona_pct(const Ajustes *a);        // 0, 5, 10, 15, 20
 // Textos da tela
 const char *ajustes_texto_vibracao(int nivel);
 const char *ajustes_texto_zona(int nivel);
+const char *ajustes_texto_capas(int tamanho);
 const char *ajustes_texto_decodificador(int opcao);
 // Automático: um processador com folga (8 threads ou mais) entrega o quadro um pouco
 // antes, sem a cópia de volta da placa; nos menores, a placa alivia o PC

@@ -68,8 +68,14 @@ void __real_ui_lista(const char *, const char *, const UiItem *, int, int, const
 void __wrap_ui_lista(const char *t, const char *s, const UiItem *i, int n, int sel, const char *m, const char *r) {
     anotar("lista", t, n ? i[sel].nome : "", r); __real_ui_lista(t, s, i, n, sel, m, r);
 }
+static int g_capas_linha, g_capas_fim; // capas inteiras na linha da escolhida, e onde a última acaba
 void __real_ui_nuvem(const UiNuvem *, const char *);
 void __wrap_ui_nuvem(const UiNuvem *n, const char *r) {
+    int linha = 0, fim = 0, y = 0;
+    for (int i = 0; i < n->n_cartoes; i++) if (n->cartoes[i].selecionado) y = n->cartoes[i].y;
+    for (int i = 0; i < n->n_cartoes; i++)
+        if (n->cartoes[i].y == y) { linha++; if (n->cartoes[i].x + n->capa_l > fim) fim = n->cartoes[i].x + n->capa_l; }
+    g_capas_linha = linha, g_capas_fim = fim;
     anotar("nuvem", n->nome, n->n_rotulos ? n->rotulos[n->n_rotulos - 1].texto : "", n->aviso); __real_ui_nuvem(n, r);
 }
 void __real_ui_ajustes(const UiAjustes *);
@@ -699,6 +705,24 @@ static void *roteiro(void *u) {
     clicar(UI_AREA_MENOS, 0);
     conferir(ESPERAR(!strcmp(antes_v, g_texto), 2), "mouse: a outra seta volta");
     foto("22-ajustes");
+    // Tamanho das capas: a linha tem sempre a mesma largura
+    static const struct { const char *nome; int por_linha; } tamanhos[] = {{"Grandes", 5}, {"Pequenas", 9}, {"Médias", 7}};
+    for (int i = 0; i < 3; i++) {
+        clicar(UI_AREA_ITEM, 0); // clicar na que já está escolhida mudaria o valor
+        clicar(UI_AREA_ITEM, 6);
+        conferir(ESPERAR(na_tela("ajustes", "Tamanho das capas"), 2), "tamanho das capas nas configuracoes");
+        clicar(UI_AREA_MAIS, 6);
+        conferir(ESPERAR(na_tela("ajustes", tamanhos[i].nome), 2), tamanhos[i].nome);
+        clicar(UI_AREA_ABA, 1);
+        ESPERAR(na_tela("nuvem", NULL), 5);
+        if (clicar(UI_AREA_BOTAO, 'B')) usleep(200000);
+        tecla(SDLK_DOWN); // da faixa para a grade
+        char f[40];
+        snprintf(f, sizeof f, "26-capas-%d", tamanhos[i].por_linha);
+        foto(f);
+        conferir(g_capas_linha == tamanhos[i].por_linha && g_capas_fim == 1178, "linha cheia e alinhada");
+        conferir(clicar(UI_AREA_ABA, 2) && ESPERAR(na_tela("ajustes", NULL), 5), "volta as configuracoes");
+    }
     conferir(clicar(UI_AREA_ABA, 1) && ESPERAR(na_tela("nuvem", NULL), 5), "mouse: aba Nuvem");
     if (clicar(UI_AREA_BOTAO, 'B')) usleep(200000); // limpa a busca de antes
     conferir(clicar(UI_AREA_FILTRO, 4) && ESPERAR(na_tela("nuvem", "Outros (26)"), 2), "mouse: escolhe a categoria");

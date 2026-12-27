@@ -858,11 +858,12 @@ void ui_ajustes_cartao(uint32_t *pixels, int passo, const UiAjustes *a) {
 static void tela_ajustes(void) {
     const UiAjustes *a = &g_t.ajustes;
     const int x = 120, w = UI_LARGURA - 240;
-    const int h = a->total > 4 ? 54 : 70, gap = a->total > 4 ? 9 : 12; // no Linux são seis linhas
+    // No Switch são cinco linhas; no Linux, sete
+    const int h = a->total > 6 ? 48 : a->total > 4 ? 54 : 70, gap = a->total > 6 ? 6 : a->total > 4 ? 9 : 12;
     texto(x, 104, 40, COR_TEXTO, a->titulo, 0);
     if (a->subtitulo[0])
         texto(x, 160, 22, COR_TEXTO2, a->subtitulo, 0);
-    int y = 210;
+    int y = a->total > 6 ? 202 : 210;
     for (int i = 0; i < a->total; i++) {
         bool sel = i == a->selecionado;
         if (sel) {
@@ -1094,7 +1095,7 @@ static void tela_nuvem(void) {
     }
     for (int i = 0; i < n->n_cartoes; i++) {
         const UiCartao *c = &n->cartoes[i];
-        const int w = UI_CAPA_L, h = UI_CAPA_A;
+        const int w = n->capa_l ? n->capa_l : UI_CAPA_L, h = n->capa_a ? n->capa_a : UI_CAPA_A;
         if (c->y + h <= ct || c->y >= cb)
             continue;
         const int de = c->y < ct ? ct : c->y, ate = c->y + h > cb ? cb : c->y + h; // só a parte que aparece
@@ -1105,10 +1106,11 @@ static void tela_nuvem(void) {
             imagem(c->x, c->y, w, h, c->capa, UI_CAPA_PX_L, UI_CAPA_PX_A, 8, ct, cb);
         } else { // sem capa ainda: cartão com o nome
             retangulo_cortado(c->x, c->y, w, h, 8, c->selecionado ? COR_CARTAO_SEL : COR_CARTAO, ct, cb);
-            int ah = altura_paragrafo(w - 20, 17, c->nome);
+            const int tam = w < UI_CAPA_L ? 14 : 17;
+            int ah = altura_paragrafo(w - 20, tam, c->nome);
             int ty = c->y + (h - ah) / 2;
             if (ty >= ct && ty + ah <= cb)
-                paragrafo(c->x + w / 2, ty, w - 20, 17, COR_TEXTO2, c->nome, 1);
+                paragrafo(c->x + w / 2, ty, w - 20, tam, COR_TEXTO2, c->nome, 1);
         }
     }
     if (n->aviso[0])

@@ -9,6 +9,7 @@
 void ajustes_padrao(Ajustes *a) {
     memset(a, 0, sizeof *a);
     a->vibracao = VIB_FORTE; // o que a v0.15 já fazia (e o usuário aprovou)
+    a->capas = CAPAS_MEDIAS;
 #ifdef NX_LINUX
     a->tv_1080p = true;
 #endif
@@ -37,6 +38,7 @@ void ajustes_de_json(const char *json, Ajustes *a) {
     a->botoes_por_nome = booleano(raiz, "botoes_por_nome", a->botoes_por_nome);
     a->zona_morta = inteiro(raiz, "zona_morta", a->zona_morta, ZONA_NIVEIS - 1);
     a->tv_1080p = booleano(raiz, "tv_1080p", a->tv_1080p);
+    a->capas = inteiro(raiz, "capas", a->capas, CAPAS_TAMANHOS - 1);
 #ifndef __SWITCH__
     a->decodificador = inteiro(raiz, "decodificador", a->decodificador, DEC_OPCOES - 1);
     a->tela_cheia = booleano(raiz, "tela_cheia", a->tela_cheia);
@@ -50,6 +52,7 @@ char *ajustes_para_json(const Ajustes *a) {
     cJSON_AddBoolToObject(raiz, "botoes_por_nome", a->botoes_por_nome);
     cJSON_AddNumberToObject(raiz, "zona_morta", a->zona_morta);
     cJSON_AddBoolToObject(raiz, "tv_1080p", a->tv_1080p);
+    cJSON_AddNumberToObject(raiz, "capas", a->capas);
 #ifndef __SWITCH__
     cJSON_AddNumberToObject(raiz, "decodificador", a->decodificador);
     cJSON_AddBoolToObject(raiz, "tela_cheia", a->tela_cheia);
@@ -76,6 +79,11 @@ const char *ajustes_texto_vibracao(int nivel) {
 const char *ajustes_texto_zona(int nivel) {
     static const char *t[ZONA_NIVEIS] = {"Desligada", "5%", "10%", "15%", "20%"};
     return nivel >= 0 && nivel < ZONA_NIVEIS ? t[nivel] : "?";
+}
+
+const char *ajustes_texto_capas(int tamanho) {
+    static const char *t[CAPAS_TAMANHOS] = {"Pequenas", "Médias", "Grandes"};
+    return tamanho >= 0 && tamanho < CAPAS_TAMANHOS ? t[tamanho] : "?";
 }
 
 const char *ajustes_texto_decodificador(int opcao) {

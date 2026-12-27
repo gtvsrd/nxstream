@@ -379,9 +379,9 @@ static void aba_ignorar(void) {
 // próxima sessão.
 // ---------------------------------------------------------------------------
 #ifdef __SWITCH__
-enum { AJ_VIBRACAO, AJ_BOTOES, AJ_ZONA, AJ_TV, AJ_ITENS };
+enum { AJ_VIBRACAO, AJ_BOTOES, AJ_ZONA, AJ_TV, AJ_CAPAS, AJ_ITENS };
 #else
-enum { AJ_VIBRACAO, AJ_BOTOES, AJ_ZONA, AJ_TV, AJ_DECOD, AJ_TELA, AJ_ITENS };
+enum { AJ_VIBRACAO, AJ_BOTOES, AJ_ZONA, AJ_TV, AJ_DECOD, AJ_TELA, AJ_CAPAS, AJ_ITENS };
 #endif
 static Ajustes g_aj;
 static int g_aj_sel = 0;
@@ -431,6 +431,8 @@ static void ajustes_montar(UiAjustes *u, bool em_jogo) {
     snprintf(u->itens[AJ_TELA].nome, sizeof u->itens[0].nome, "Tela cheia");
     snprintf(u->itens[AJ_TELA].valor, sizeof u->itens[0].valor, "%s", g_aj.tela_cheia ? "Sim" : "Não");
 #endif
+    snprintf(u->itens[AJ_CAPAS].nome, sizeof u->itens[0].nome, "Tamanho das capas");
+    snprintf(u->itens[AJ_CAPAS].valor, sizeof u->itens[0].valor, "%s", ajustes_texto_capas(g_aj.capas));
     static const char *ajuda[AJ_ITENS] = {
         "Força da vibração do controle durante o jogo.",
 #ifdef __SWITCH__
@@ -452,6 +454,7 @@ static void ajustes_montar(UiAjustes *u, bool em_jogo) {
         "Automática escolhe pelo seu PC. Vale a partir da próxima sessão.",
         "Abre o NXStream em tela cheia. F11 alterna a qualquer momento.",
 #endif
+        "Quantas capas cabem em cada linha da aba Nuvem: 9 pequenas, 7 médias ou 5 grandes.",
     };
     snprintf(u->ajuda, sizeof u->ajuda, "%s", ajuda[g_aj_sel]);
     snprintf(u->rodape, sizeof u->rodape, "%s", em_jogo ? "A=Mudar|B=Voltar ao menu" : "A=Mudar|+=Fechar");
@@ -495,6 +498,7 @@ static bool ajustes_tratar(u64 b) {
             case AJ_BOTOES:   g_aj.botoes_por_nome = !g_aj.botoes_por_nome; break;
             case AJ_ZONA:     g_aj.zona_morta = (g_aj.zona_morta + ZONA_NIVEIS + passo) % ZONA_NIVEIS; break;
             case AJ_TV:       g_aj.tv_1080p = !g_aj.tv_1080p; break;
+            case AJ_CAPAS:    g_aj.capas = (g_aj.capas + CAPAS_TAMANHOS + passo) % CAPAS_TAMANHOS; break;
 #ifndef __SWITCH__
             case AJ_DECOD:    g_aj.decodificador = (g_aj.decodificador + DEC_OPCOES + passo) % DEC_OPCOES; break;
             case AJ_TELA:
@@ -1330,9 +1334,15 @@ static void mostrar_titulo_detalhe(const XTitulo *x) {
 }
 
 // --- Grade de capas da nuvem (v0.13.0) ----------------------------------------
-#define NV_COLUNAS 7
+// Medidas de cada tamanho de capa (v0.19.4). A linha ocupa sempre 1076 de largura
+static const struct { int colunas, l, a, passo; } NV_TAMANHOS[CAPAS_TAMANHOS] = {
+    {9, 108, 162, 121}, {7, UI_CAPA_L, UI_CAPA_A, 156}, {5, 200, 300, 219},
+};
+#define NV_COLUNAS (NV_TAMANHOS[g_aj.capas].colunas)
+#define NV_CAPA_L  (NV_TAMANHOS[g_aj.capas].l)
+#define NV_CAPA_A  (NV_TAMANHOS[g_aj.capas].a)
 #define NV_X0      102
-#define NV_PASSO_X (UI_CAPA_L + 16)
+#define NV_PASSO_X (NV_TAMANHOS[g_aj.capas].passo)
 #define NV_TOPO    136   // área rolável: das capas...
 #define NV_BASE    592   // ...até o nome do jogo selecionado
 #define NV_ROTULO  36
@@ -1344,7 +1354,7 @@ static int nv_linha(int r, bool tem_faixa, int *cartao_y) {
     int primeira_grade = tem_faixa ? 1 : 0, y = 0;
     for (int i = 0; i < r; i++) {
         bool rotulo = (tem_faixa && i == 0) || i == primeira_grade;
-        y += (rotulo ? NV_ROTULO : 0) + UI_CAPA_A + NV_ESPACO;
+        y += (rotulo ? NV_ROTULO : 0) + NV_CAPA_A + NV_ESPACO;
     }
     bool rotulo = (tem_faixa && r == 0) || r == primeira_grade;
     *cartao_y = y + (rotulo ? NV_ROTULO : 0);
@@ -1772,8 +1782,8 @@ static Passo passo_nuvem(AuthConta *conta) {
         const int altura_vista = NV_BASE - NV_TOPO;
         if (topo_sel < rol_alvo)
             rol_alvo = (float)topo_sel;
-        if (cartao_y + UI_CAPA_A > rol_alvo + altura_vista)
-            rol_alvo = (float)(cartao_y + UI_CAPA_A - altura_vista);
+        if (cartao_y + NV_CAPA_A > rol_alvo + altura_vista)
+            rol_alvo = (float)(cartao_y + NV_CAPA_A - altura_vista);
         if (rol_alvo < 0)
             rol_alvo = 0;
         if (zona == 0) {
@@ -1795,6 +1805,8 @@ static Passo passo_nuvem(AuthConta *conta) {
         memset(&n, 0, sizeof n);
         n.clip_topo = NV_TOPO;
         n.clip_base = NV_BASE;
+        n.capa_l = NV_CAPA_L;
+        n.capa_a = NV_CAPA_A;
         n.n_filtros = g_n_cats;
         n.filtro_sel = posicao_categoria();
         for (int i = 0; i < g_n_cats; i++)
@@ -1804,7 +1816,7 @@ static Passo passo_nuvem(AuthConta *conta) {
             int cy;
             int topo = nv_linha(r, tem_faixa, &cy);
             int sy = NV_TOPO + topo - (int)rol, scy = NV_TOPO + cy - (int)rol;
-            if (scy + UI_CAPA_A < NV_TOPO)
+            if (scy + NV_CAPA_A < NV_TOPO)
                 continue;
             if (sy > NV_BASE)
                 break;
@@ -1829,7 +1841,7 @@ static Passo passo_nuvem(AuthConta *conta) {
                 int i0 = (int)fx - 1;
                 for (int i = i0 < 0 ? 0 : i0; i < g_n_faixa && i <= (int)fx + NV_COLUNAS; i++) {
                     int x = NV_X0 + (int)((i - fx) * NV_PASSO_X);
-                    if (x < 0 || x + UI_CAPA_L > UI_LARGURA)
+                    if (x < 0 || x + NV_CAPA_L > UI_LARGURA)
                         continue;
                     nv_cartao(&n, x, scy, g_faixa_idx[i], zona == 0 && i == sel_f, i);
                 }

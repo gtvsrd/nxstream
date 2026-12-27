@@ -6,7 +6,7 @@
 <img src="https://img.shields.io/badge/platform-Nintendo%20Switch%20%7C%20Linux-e60012" alt="Platform">
 <img src="https://img.shields.io/badge/language-C-blue" alt="Language">
 <img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="License">
-<img src="https://img.shields.io/badge/version-0.19.3-2bd46a" alt="Version">
+<img src="https://img.shields.io/badge/version-0.19.4-2bd46a" alt="Version">
 <img src="https://img.shields.io/badge/status-beta-orange" alt="Status">
 </p>
 
@@ -31,7 +31,7 @@ Four tabs at the top of every screen, switched with **L** and **R**, by touch (S
 - **Audio:** console sound (Opus), kept in sync with the stream
 - **Controller:** all buttons and sticks, sent at a fixed rate so bursts of input never flood the connection; Xbox (guide) button through a shortcut
 - **Rumble:** the game's vibration is played on the Switch's HD rumble (Joy-Cons, handheld or Pro Controller) or on your PC controller, for your console and the cloud
-- **Settings** (a tab, or *Configurações* in the in-game menu): rumble strength, A/B and X/Y by position or by name, stick deadzone for drifting sticks; 1080p on the TV when docked (Switch); stream quality, video decoder and full screen (PC)
+- **Settings** (a tab, or *Configurações* in the in-game menu): rumble strength, A/B and X/Y by position or by name, stick deadzone for drifting sticks; cover size in the Cloud tab (9, 7 or 5 per row); 1080p on the TV when docked (Switch); stream quality, video decoder and full screen (PC)
 - **Profile** tab: your gamer picture, gamertag and gamerscore, cloud access and server region, your recently played cloud games (press A to play) and sign-out
 - **Automatic reconnection:** after sleep or a network drop, a new session is opened and the stream comes back by itself (usually 8–13 s, mostly the console waking up). If the internet itself goes down, the app waits for it to come back (up to 10 minutes) and reconnects on its own
 - **HOME keeps running** (Switch): the stream stays connected while you are on the HOME menu

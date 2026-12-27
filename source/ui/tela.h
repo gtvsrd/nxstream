@@ -75,6 +75,7 @@ void ui_definir_abas(int ativa);
 // Quem chama faz o layout (posição de cada capa, já com a rolagem); a tela só
 // desenha. Capas: RGBA UI_CAPA_PX_L x UI_CAPA_PX_A (ui_decodificar_capa); NULL =
 // ainda não chegou (aparece o nome no lugar).
+// UI_CAPA_L x UI_CAPA_A é o tamanho médio; UiNuvem.capa_l e capa_a dizem o da vez.
 #define UI_CAPA_L 140
 #define UI_CAPA_A 210
 #ifdef NX_LINUX // capas com mais detalhe: a janela costuma ser maior que 720p
@@ -102,6 +103,7 @@ typedef struct {
     int n_cartoes;
     UiRotulo rotulos[4];
     int n_rotulos;
+    int capa_l, capa_a;         // medidas das capas; 0 = UI_CAPA_L x UI_CAPA_A
     int clip_topo, clip_base;   // faixa vertical onde capas e rótulos aparecem
     char nome[96], info[160];   // jogo selecionado, embaixo da grade
     char aviso[256];            // no meio da área (ex.: busca sem resultado)
@@ -121,7 +123,7 @@ void ui_menu_video(uint32_t *pixels, int passo, const char *titulo, const char *
 // setas à direita) e a explicação do ajuste selecionado. Fora do jogo é a aba
 // Configurações (ui_ajustes, v0.16.1); no jogo, um cartão por cima do vídeo
 // (a sobreposição chama ui_ajustes_cartao).
-#define UI_AJUSTES_MAX 6
+#define UI_AJUSTES_MAX 7
 typedef struct {
     char nome[48];
     char valor[48];
