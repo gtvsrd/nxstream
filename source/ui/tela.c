@@ -680,7 +680,7 @@ static void cabecalho(void) {
 // bem arredondado (a curva do botão); os outros quase retos
 static bool ombro(const char *nome) {
     return !strcmp(nome, "L") || !strcmp(nome, "R") || !strcmp(nome, "ZL") || !strcmp(nome, "ZR") ||
-           !strcmp(nome, "LB") || !strcmp(nome, "RB");
+           !strcmp(nome, "LB") || !strcmp(nome, "RB") || !strcmp(nome, "LT") || !strcmp(nome, "RT");
 }
 
 static UiEntrada g_entrada = UI_SWITCH;
@@ -691,7 +691,7 @@ void ui_definir_entrada(UiEntrada e) { g_entrada = e; }
 static const char *nome_na_entrada(const char *nome) {
     static const char *const nomes[][3] = { // Switch, teclado, controle do Xbox
         {"A", "Enter", "A"}, {"B", "Esc", "B"}, {"+", "F10", "Menu"}, {"-", "F5", "View"},
-        {"L", "Q", "LB"}, {"R", "E", "RB"},
+        {"L", "Q", "LB"}, {"R", "E", "RB"}, {"ZL", "PgUp", "LT"}, {"ZR", "PgDn", "RT"},
     };
     for (size_t i = 0; g_entrada != UI_SWITCH && i < sizeof nomes / sizeof *nomes; i++)
         if (!strcmp(nome, nomes[i][0]))
@@ -1047,8 +1047,45 @@ static void tela_lista(void) {
         paragrafo(x, g_t.total ? y + 8 : 214, w, 22, COR_TEXTO2, g_t.detalhe, 0);
 }
 
+// Barra de gêneros entre ZL e ZR. Se não cabem todos, anda para mostrar sempre o
+// escolhido e os vizinhos dele.
+static void filtros(const UiNuvem *n) {
+    const int x0 = 102, x1 = UI_LARGURA - 102, y = 92, h = 32, tam = 20, folga = 14, espaco = 6;
+    if (n->n_filtros < 2)
+        return;
+    int w[UI_MAX_FILTROS], total = -espaco;
+    for (int i = 0; i < n->n_filtros; i++) {
+        w[i] = largura(tam, n->filtros[i]) + 2 * folga;
+        total += w[i] + espaco;
+    }
+    static int prim;
+    const int sel = n->filtro_sel, ult = sel + 1 < n->n_filtros ? sel + 1 : sel;
+    if (prim > (sel ? sel - 1 : 0))
+        prim = sel ? sel - 1 : 0;
+    if (total <= x1 - x0)
+        prim = 0;
+    for (;; prim++) {
+        int ate = x0 - espaco;
+        for (int i = prim; i <= ult; i++)
+            ate += w[i] + espaco;
+        if (ate <= x1 || prim >= sel)
+            break;
+    }
+    botao(64, y + h / 2, nome_na_entrada("ZL"));
+    area(28, y - 6, 70, h + 12, UI_AREA_BOTAO, '<');
+    botao(UI_LARGURA - 64, y + h / 2, nome_na_entrada("ZR"));
+    area(UI_LARGURA - 98, y - 6, 70, h + 12, UI_AREA_BOTAO, '>');
+    for (int i = prim, x = x0; i < n->n_filtros && x + w[i] <= x1; i++) {
+        retangulo(x, y, w[i], h, h / 2.0f, i == sel ? COR_VERDE : COR_CARTAO);
+        texto(x + folga, y + 4, tam, i == sel ? COR_ESCURO : COR_TEXTO2, n->filtros[i], 0);
+        area(x - espaco / 2, y - 6, w[i] + espaco, h + 12, UI_AREA_FILTRO, i);
+        x += w[i] + espaco;
+    }
+}
+
 static void tela_nuvem(void) {
     const UiNuvem *n = &g_t.nuvem;
+    filtros(n);
     const int ct = n->clip_topo, cb = n->clip_base;
     for (int i = 0; i < n->n_rotulos; i++) {
         const UiRotulo *r = &n->rotulos[i];

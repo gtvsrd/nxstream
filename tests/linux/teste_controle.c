@@ -299,7 +299,14 @@ int main(void) {
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_BACK, true);
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_START, true);
     conferir(ler(true).botoes == 0, "View + Menu nao chegam ao jogo");
-    conferir(controle_botoes() == (HidNpadButton_Plus | HidNpadButton_Minus), "e abrem o menu do app");
+    conferir(controle_botoes() == (HidNpadButton_Plus | HidNpadButton_Minus | HidNpadButton_ZR),
+             "e abrem o menu do app, mesmo com o RT apertado");
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, -4000); // 14336 de 32767: abaixo da metade
+    ler(true);
+    conferir(controle_botoes() & HidNpadButton_ZR, "RT solto pela metade ainda vale nos menus");
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, -32768);
+    ler(true);
+    conferir(controle_botoes() == (HidNpadButton_Plus | HidNpadButton_Minus), "RT solto");
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_BACK, false);
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_START, false);
     ler(true);

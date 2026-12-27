@@ -526,6 +526,7 @@ static u64 ler_toque(void) {
     static const struct { char nome; u64 botao; } BOTOES[] = {
         {'A', HidNpadButton_A}, {'B', HidNpadButton_B}, {'X', HidNpadButton_X}, {'Y', HidNpadButton_Y},
         {'+', HidNpadButton_Plus}, {'-', HidNpadButton_Minus}, {'L', HidNpadButton_L}, {'R', HidNpadButton_R},
+        {'<', HidNpadButton_ZL}, {'>', HidNpadButton_ZR},
     };
     int x, y, indice = 0;
     g_tocado.tipo = UI_AREA_NADA;
@@ -1147,6 +1148,10 @@ static bool g_nuvem_recusado = false; // a API respondeu 401: renovar o acesso a
 static XTitulos g_titulos;           // lista carregada (total_servidor 0 = ainda não)
 static char g_nuvem_ultimo[64];      // titleId do último jogo aberto (a grade volta nele)
 static char g_busca[64];             // busca na grade ("" = todos)
+// Barra de categorias (v0.19.0): todos, os novos no Game Pass e os gêneros que têm jogos
+enum { CAT_TODOS, CAT_NOVOS, CAT_GENERO }; // daqui em diante, CAT_GENERO + o gênero
+static int g_categoria = CAT_TODOS;
+static int g_cats[2 + XNUVEM_GENEROS], g_n_cats;
 static int *g_grade_idx;             // jogos da grade (índices em g_titulos), por nome
 static int g_n_grade;
 static int g_faixa_idx[32];          // jogados recentemente, na ordem
@@ -1261,6 +1266,7 @@ static void nuvem_esquecer(void) {
     g_nuvem_recusado = false;
     g_nuvem_ultimo[0] = '\0';
     g_busca[0] = '\0';
+    g_categoria = CAT_TODOS;
     free(g_grade_idx);
     g_grade_idx = NULL;
     g_n_grade = g_n_faixa = 0;
@@ -1327,7 +1333,7 @@ static void mostrar_titulo_detalhe(const XTitulo *x) {
 #define NV_COLUNAS 7
 #define NV_X0      102
 #define NV_PASSO_X (UI_CAPA_L + 16)
-#define NV_TOPO    100   // área rolável: das capas...
+#define NV_TOPO    136   // área rolável: das capas...
 #define NV_BASE    592   // ...até o nome do jogo selecionado
 #define NV_ROTULO  36
 #define NV_ESPACO  22
@@ -1366,20 +1372,51 @@ static int comparar_por_nome(const void *a, const void *b) {
     return c ? c : strcmp(x->titulo_id, y->titulo_id);
 }
 
-// Grade: todos os jogos (ou os da busca) por nome. Faixa: os recentes, na ordem.
+static int comparar_por_novidade(const void *a, const void *b) {
+    const XTitulo *x = &g_titulos.itens[*(const int *)a], *y = &g_titulos.itens[*(const int *)b];
+    return x->novidade != y->novidade ? x->novidade - y->novidade : comparar_por_nome(a, b);
+}
+
+static bool na_categoria(const XTitulo *t, int cat) {
+    return cat == CAT_TODOS || (cat == CAT_NOVOS ? t->novidade > 0 : (t->generos >> (cat - CAT_GENERO) & 1) != 0);
+}
+
+static const char *nome_categoria(int cat) {
+    return cat == CAT_TODOS ? "Todos" : cat == CAT_NOVOS ? "Adicionados recentemente" : xnuvem_genero(cat - CAT_GENERO);
+}
+
+static int posicao_categoria(void) {
+    for (int i = 0; i < g_n_cats; i++)
+        if (g_cats[i] == g_categoria)
+            return i;
+    return 0;
+}
+
+// Grade: os jogos da categoria (e da busca) por nome; os novos, do último para trás.
+// Faixa: os jogados recentemente, na ordem, só com tudo à mostra.
 static void nuvem_montar_indices(void) {
+    g_n_cats = 0;
+    for (int cat = 0; cat < CAT_GENERO + XNUVEM_GENEROS; cat++) {
+        bool tem = cat == CAT_TODOS;
+        for (int i = 0; !tem && i < g_titulos.total; i++)
+            tem = na_categoria(&g_titulos.itens[i], cat);
+        if (tem)
+            g_cats[g_n_cats++] = cat;
+    }
+    g_categoria = g_cats[posicao_categoria()]; // a escolhida pode ter ficado sem jogos
     free(g_grade_idx);
     g_grade_idx = malloc(sizeof *g_grade_idx * (size_t)(g_titulos.total ? g_titulos.total : 1));
     g_n_grade = g_n_faixa = 0;
     for (int i = 0; g_grade_idx && i < g_titulos.total; i++) {
         const XTitulo *t = &g_titulos.itens[i];
-        if (xnuvem_combina(t->nome[0] ? t->nome : t->titulo_id, g_busca))
+        if (na_categoria(t, g_categoria) && xnuvem_combina(t->nome[0] ? t->nome : t->titulo_id, g_busca))
             g_grade_idx[g_n_grade++] = i;
     }
     if (g_n_grade > 1)
-        qsort(g_grade_idx, (size_t)g_n_grade, sizeof *g_grade_idx, comparar_por_nome);
+        qsort(g_grade_idx, (size_t)g_n_grade, sizeof *g_grade_idx,
+              g_categoria == CAT_NOVOS ? comparar_por_novidade : comparar_por_nome);
     // xnuvem_filtrar_ordenar deixa os recentes primeiro, na ordem
-    for (int i = 0; !g_busca[0] && i < g_titulos.total && g_titulos.itens[i].recente; i++)
+    for (int i = 0; !g_busca[0] && g_categoria == CAT_TODOS && i < g_titulos.total && g_titulos.itens[i].recente; i++)
         if (g_n_faixa < (int)(sizeof g_faixa_idx / sizeof g_faixa_idx[0]))
             g_faixa_idx[g_n_faixa++] = i;
 }
@@ -1681,6 +1718,7 @@ static Passo passo_nuvem(AuthConta *conta) {
         snprintf(jogar_id, sizeof jogar_id, "%s", g_jogar_direto);
         snprintf(g_nuvem_ultimo, sizeof g_nuvem_ultimo, "%s", g_jogar_direto);
         g_busca[0] = '\0';
+        g_categoria = CAT_TODOS;
         nuvem_montar_indices();
         jogar_ja = true;
         g_jogar_direto[0] = '\0';
@@ -1757,6 +1795,10 @@ static Passo passo_nuvem(AuthConta *conta) {
         memset(&n, 0, sizeof n);
         n.clip_topo = NV_TOPO;
         n.clip_base = NV_BASE;
+        n.n_filtros = g_n_cats;
+        n.filtro_sel = posicao_categoria();
+        for (int i = 0; i < g_n_cats; i++)
+            snprintf(n.filtros[i], sizeof n.filtros[i], "%s", nome_categoria(g_cats[i]));
         int ultima_visivel = -1;
         for (int r = 0; r < linhas; r++) {
             int cy;
@@ -1773,7 +1815,12 @@ static Passo passo_nuvem(AuthConta *conta) {
                 if (tem_faixa && r == 0)
                     snprintf(rt->texto, sizeof rt->texto, "Jogados recentemente");
                 else if (g_busca[0])
-                    snprintf(rt->texto, sizeof rt->texto, "Resultados para “%.40s” (%d)", g_busca, g_n_grade);
+                    snprintf(rt->texto, sizeof rt->texto, "Resultados para “%.40s”%s%s (%d)", g_busca,
+                             g_categoria ? " em " : "", g_categoria ? nome_categoria(g_categoria) : "", g_n_grade);
+                else if (g_categoria)
+                    snprintf(rt->texto, sizeof rt->texto, "%s%s (%d)%s", nome_categoria(g_categoria),
+                             g_categoria == CAT_NOVOS ? " ao Game Pass" : "", g_n_grade,
+                             g_job.rodando ? " · atualizando..." : "");
                 else
                     snprintf(rt->texto, sizeof rt->texto, "Todos os jogos (%d) · %s", g_n_grade,
                              g_job.rodando ? "atualizando..." : oferta_amigavel(g_nuvem.oferta));
@@ -1817,11 +1864,13 @@ static Passo passo_nuvem(AuthConta *conta) {
             snprintf(n.info, sizeof n.info, "%s%s%s", atual->editora, atual->editora[0] && atual->recente ? " · " : "",
                      atual->recente ? "jogado recentemente" : "");
         } else if (g_busca[0]) {
-            snprintf(n.aviso, sizeof n.aviso, "Nenhum jogo com “%.40s”.", g_busca);
+            snprintf(n.aviso, sizeof n.aviso, "Nenhum jogo com “%.40s”%s%s.", g_busca, g_categoria ? " em " : "",
+                     g_categoria ? nome_categoria(g_categoria) : "");
         } else {
             snprintf(n.aviso, sizeof n.aviso, "Nenhum jogo liberado para esta conta na nuvem.");
         }
         const char *rodape = g_busca[0] ? "A=Jogar|X=Detalhes|Y=Buscar|B=Limpar busca|+=Fechar"
+                             : g_categoria ? "A=Jogar|X=Detalhes|Y=Buscar|B=Todos|-=Atualizar|+=Fechar"
                                         : "A=Jogar|X=Detalhes|Y=Buscar|-=Atualizar|+=Fechar";
         modo_ui();
         if (ui_ativa()) {
@@ -1856,7 +1905,27 @@ static Passo passo_nuvem(AuthConta *conta) {
                 }
             }
         }
-        if ((b & HidNpadButton_B) && g_busca[0]) {
+        // Categoria: ZL/ZR (LT/RT no PC), toque nela ou arrastando a barra
+        int cat = posicao_categoria();
+        if ((b & BOTAO_TOQUE) && g_tocado.tipo == UI_AREA_FILTRO) {
+            if (!g_tocado.arrasto)
+                cat = g_tocado.indice;
+            else
+                cat += (b & HidNpadButton_AnyRight) ? 1 : -1;
+            b = 0;
+        }
+        if (b & HidNpadButton_ZL) cat--;
+        if (b & HidNpadButton_ZR) cat++;
+        if (cat >= 0 && cat < g_n_cats && g_cats[cat] != g_categoria) {
+            g_categoria = g_cats[cat];
+            nuvem_montar_indices();
+            zona = g_n_faixa ? 0 : 1, sel_f = sel_g = 0, rol = rol_alvo = 0, fprim = 0;
+            LOG("main: categoria da nuvem: %s (%d jogo(s))", nome_categoria(g_categoria), g_n_grade);
+            continue;
+        }
+        if ((b & HidNpadButton_B) && (g_busca[0] || g_categoria)) { // primeiro a busca, depois a categoria
+            if (!g_busca[0])
+                g_categoria = CAT_TODOS;
             g_busca[0] = '\0';
             nuvem_montar_indices();
             zona = g_n_faixa ? 0 : 1, sel_f = sel_g = 0, rol_alvo = 0, fprim = 0;

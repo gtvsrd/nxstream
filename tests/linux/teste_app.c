@@ -244,6 +244,8 @@ bool xnuvem_listar(const AuthStreaming *s, XTitulos *t, bool rapido) {
         strcpy(x->editora, "Editora");
         x->tem_direito = true;
         x->recente = i < 3 ? i + 1 : 0;
+        x->novidade = i == 9 ? 1 : i == 5 ? 2 : 0; // o Jogo 09 chegou por último
+        x->generos = i < 4 ? 1u << 0 : i < 14 ? 1u << 2 : 1u << 11;
     }
     return true;
 }
@@ -631,6 +633,29 @@ static void *roteiro(void *u) {
     toque(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
     conferir(ESPERAR(na_tela("nuvem", "Todos os jogos (40)"), 5), "aba Nuvem com a grade");
     foto("11-nuvem");
+    // Categorias: Todos, Adicionados recentemente, Ação e aventura, RPG, Outros
+    SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+    conferir(ESPERAR(na_tela("nuvem", "Adicionados recentemente ao Game Pass (2)"), 2), "RT: adicionados recentemente");
+    conferir(na_tela("nuvem", "Jogo 09"), "o ultimo a chegar vem primeiro");
+    usleep(300000);
+    conferir(na_tela("nuvem", "Adicionados recentemente ao Game Pass (2)"), "RT segurado anda uma so");
+    SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, -32768);
+    foto("11-nuvem-novos");
+    usleep(100000);
+    tecla(SDLK_PAGEDOWN); tecla(SDLK_PAGEDOWN);
+    conferir(ESPERAR(na_tela("nuvem", "RPG (10)"), 2), "PgDn: genero");
+    tecla(SDLK_Y);
+    ESPERAR(na_tela("mensagem", "Digite"), 2);
+    digitar("0");
+    tecla(SDLK_RETURN);
+    conferir(ESPERAR(na_tela("nuvem", "“0” em RPG (7)"), 2), "busca dentro do genero");
+    tecla(SDLK_ESCAPE);
+    conferir(ESPERAR(na_tela("nuvem", "RPG (10)"), 2), "voltar limpa a busca e fica no genero");
+    tecla(SDLK_ESCAPE);
+    conferir(ESPERAR(na_tela("nuvem", "Todos os jogos (40)"), 2), "voltar de novo mostra todos");
+    tecla(SDLK_PAGEUP);
+    usleep(150000);
+    conferir(na_tela("nuvem", "Todos os jogos (40)"), "antes do primeiro nao ha nada");
     tecla(SDLK_Y);
     conferir(ESPERAR(na_tela("mensagem", "Digite"), 2), "busca aberta");
     digitar("poke"); digitar("x");
@@ -676,6 +701,9 @@ static void *roteiro(void *u) {
     foto("22-ajustes");
     conferir(clicar(UI_AREA_ABA, 1) && ESPERAR(na_tela("nuvem", NULL), 5), "mouse: aba Nuvem");
     if (clicar(UI_AREA_BOTAO, 'B')) usleep(200000); // limpa a busca de antes
+    conferir(clicar(UI_AREA_FILTRO, 4) && ESPERAR(na_tela("nuvem", "Outros (26)"), 2), "mouse: escolhe a categoria");
+    conferir(clicar(UI_AREA_BOTAO, '<') && ESPERAR(na_tela("nuvem", "RPG (10)"), 2), "mouse: categoria anterior");
+    conferir(clicar(UI_AREA_FILTRO, 0) && ESPERAR(na_tela("nuvem", "Todos os jogos (40)"), 2), "mouse: todos");
     foto("23-nuvem");
     conferir(clicar(UI_AREA_CARTAO, 100000 + 1) && ESPERAR(na_tela("nuvem", NULL), 1), "mouse: 1o clique so escolhe o jogo");
     snprintf(antes_v, sizeof antes_v, "%s", g_texto);

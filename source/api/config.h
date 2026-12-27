@@ -72,7 +72,11 @@
 #define CATALOGO_IDIOMA          "pt-BR"
 #define CATALOGO_URL_PRODUTOS \
     "https://catalog.gamepass.com/v3/products?market=" CATALOGO_MERCADO "&language=" CATALOGO_IDIOMA \
-    "&hydration=RemoteLowJade0" // só nome, editora e imagens: ~18 KB por lote, contra ~210 KB do High
+    "&hydration=RemoteLowJade0" // só nome, editora, gêneros e imagens: ~18 KB por lote, contra ~210 KB do High
+// "Adicionados recentemente" (v0.19.0): só os productIds, ~1 KB
+#define CATALOGO_URL_NOVIDADES \
+    "https://catalog.gamepass.com/sigls/v2?id=f13cf6b4-57e6-4459-89df-6aec18cf0538&market=" CATALOGO_MERCADO \
+    "&language=" CATALOGO_IDIOMA
 #define CATALOGO_LOTE            100   // productIds por consulta (limite do serviço)
 // Quase sempre um dos lotes demora ~10 s para o servidor montar. Na 1ª abertura a
 // grade não espera por ele: aparece com os que vieram e completa por trás.

@@ -6,7 +6,7 @@
 <img src="https://img.shields.io/badge/platform-Nintendo%20Switch%20%7C%20Linux-e60012" alt="Platform">
 <img src="https://img.shields.io/badge/language-C-blue" alt="Language">
 <img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="License">
-<img src="https://img.shields.io/badge/version-0.18.4-2bd46a" alt="Version">
+<img src="https://img.shields.io/badge/version-0.19.0-2bd46a" alt="Version">
 <img src="https://img.shields.io/badge/status-beta-orange" alt="Status">
 </p>
 
@@ -43,7 +43,7 @@ Four tabs at the top of every screen, switched with **L** and **R**, by touch (S
 
 ### Cloud gaming (xCloud)
 
-- **Game Pass catalog:** every cloud game available to your account, with box art, a "recently played" row and search with the on-screen (Switch) or PC keyboard
+- **Game Pass catalog:** every cloud game available to your account, with box art, a "recently played" row, categories (recently added to Game Pass, and 12 genres) and search with the on-screen (Switch) or PC keyboard
 - **720p stream** from Microsoft's servers, with its own packet reordering and loss recovery tuned for Wi-Fi (about a quarter of the packets arrive out of order over the internet; zero decoding errors in tests)
 - **Queue:** when the servers are busy, shows how long you've waited and the estimated time; you can give up at any moment with L/R or B
 - **Fast start:** the game list and covers are cached, so the Cloud tab shows up instantly and refreshes in the background. The first load fetches the list in parallel, and slow answers from the server do not hold the grid back
@@ -108,7 +108,8 @@ These are for the Switch; for a PC, see [Linux](#linux). The Xbox and Game Pass 
 | Tap a cover | Select it; tap it again to play |
 | Drag | Scroll the covers |
 | **X** | Game details |
-| **Y** | Search (Switch keyboard); **B** clears the search |
+| **Y** | Search (Switch keyboard); searches inside the chosen category. **B** clears the search, then the category |
+| **ZL** / **ZR** | Previous / next category (or tap it) |
 | **−** | Refresh the game list |
 
 | While streaming | Action |
@@ -196,6 +197,7 @@ make -f Makefile.linux testar                 # optional: the whole app against 
 |---|---|---|---|
 | Choose / back | A / B | Enter / Esc | left / right click |
 | Switch tabs | LB / RB | Q / E, or Tab | click the tab |
+| Cloud categories | LT / RT | Page Up / Page Down | click the category |
 | Move or scroll | D-pad or stick | arrows | wheel, or drag |
 | Refresh | View | F5 | button at the bottom |
 | Close the app | Menu | F10 | button at the bottom |

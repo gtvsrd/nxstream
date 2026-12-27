@@ -182,6 +182,8 @@ static u64 botao_da_tecla(const SDL_KeyboardEvent *k) {
         case SDLK_RIGHT:  return HidNpadButton_AnyRight;
         case SDLK_F5:     return HidNpadButton_Minus;
         case SDLK_F10:    return HidNpadButton_Plus;
+        case SDLK_PAGEUP:   return HidNpadButton_ZL;
+        case SDLK_PAGEDOWN: return HidNpadButton_ZR;
         default: break;
     }
     if (g_digitando)

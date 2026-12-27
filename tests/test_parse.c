@@ -402,11 +402,12 @@ static void teste_nuvem(void) {
     CHECAR(xnuvem_parse_catalogo(
         "{\"Products\":{"
         "\"9nkx70bbcdrn\":{\"ProductTitle\":\"Forza Horizon 5\",\"PublisherName\":\"Xbox Game Studios\","
+        "\"Categories\":[\"Racing & flying\",\"Sports\"],"
         "\"Image_Poster\":{\"URL\":\"//store-images.s-microsoft.com/image/apps.1.poster\"},"
         "\"Image_Tile\":{\"URL\":\"//store-images.s-microsoft.com/image/apps.1.tile\"}},"
         "\"X1\":{\"ProductTitle\":\"Halo Infinite\",\"StoreId\":\"9PP5G1F0C2B6\",\"PublisherName\":\"Xbox\","
         "\"Image_Tile\":{\"URL\":\"//store-images.s-microsoft.com/image/apps.2.tile\"}},"
-        "\"X2\":{\"ProductTitle\":\"Jogo Sem Produto\",\"XCloudTitleId\":\"SEMPRODUTO\"},"
+        "\"X2\":{\"ProductTitle\":\"Jogo Sem Produto\",\"XCloudTitleId\":\"SEMPRODUTO\",\"Categories\":[\"Shooter\",\"Music\"]},"
         "\"X3\":{\"PublisherName\":\"sem nome\"}},\"InvalidIds\":[]}", &t) == 3);
     xnuvem_filtrar_ordenar(&t);
     CHECAR(t.com_nome == 3 && t.recentes == 2);
@@ -418,6 +419,19 @@ static void teste_nuvem(void) {
     CHECAR(!strcmp(t.itens[0].capa, "https://store-images.s-microsoft.com/image/apps.2.tile"));   // sem pôster
     CHECAR(t.itens[3].capa[0] == '\0');
     CHECAR(!strcmp(t.itens[3].nome, "Jogo Sem Produto"));
+    // Gêneros: um bit cada; categoria que a barra não tem (Music) ou nenhuma = Outros
+    const unsigned outros = 1u << (XNUVEM_GENEROS - 1);
+    CHECAR(!strcmp(xnuvem_genero(7), "Corrida e voo") && !strcmp(xnuvem_genero(XNUVEM_GENEROS - 1), "Outros"));
+    CHECAR(xnuvem_genero(-1)[0] == '\0' && xnuvem_genero(XNUVEM_GENEROS)[0] == '\0');
+    CHECAR(t.itens[2].generos == (1u << 7 | 1u << 8));
+    CHECAR(t.itens[3].generos == (1u << 1 | outros) && t.itens[0].generos == outros && t.itens[1].generos == 0);
+    // Adicionados recentemente: na ordem da lista, sem contar a descrição; repetir troca os antigos
+    CHECAR(xnuvem_parse_novidades("[{\"siglId\":\"x\",\"title\":\"Adicionados\"},{\"id\":\"EXPANSAO\"},"
+                                  "{\"id\":\"9nkx70bbcdrn\"},{\"id\":\"9PP5G1F0C2B6\"}]", &t) == 2);
+    CHECAR(t.itens[2].novidade == 2 && t.itens[0].novidade == 3 && t.itens[3].novidade == 0);
+    CHECAR(xnuvem_parse_novidades("{\"erro\":1}", &t) == -1 && t.itens[2].novidade == 2);
+    CHECAR(xnuvem_parse_novidades("[{\"siglId\":\"x\"},{\"id\":\"9NKX70BBCDRN\"}]", &t) == 1);
+    CHECAR(t.itens[2].novidade == 1 && t.itens[0].novidade == 0);
     CHECAR(xnuvem_parse_catalogo("[]", &t) == -1);
     CHECAR(xnuvem_sem_nome(&t) == 1);                // só FORTNITE ficou sem nome
     corpo = xnuvem_corpo_catalogo(&t, 0, 100);       // catálogo pede só os sem nome
@@ -427,8 +441,8 @@ static void teste_nuvem(void) {
     // Cache dos nomes no SD: ida e volta, idioma diferente invalida
     char *cache = xnuvem_cache_montar(&t, "pt-BR");
     CHECAR(cache && strstr(cache, "\"9NKX70BBCDRN\":[\"Forza Horizon 5\",\"Xbox Game Studios\","
-                                  "\"https://store-images.s-microsoft.com/image/apps.1.poster\"]"));
-    CHECAR(cache && strstr(cache, "\"versao\":2"));
+                                  "\"https://store-images.s-microsoft.com/image/apps.1.poster\",384]"));
+    CHECAR(cache && strstr(cache, "\"versao\":3"));
     CHECAR(cache && !strstr(cache, "BT5P2X999VH2")); // sem nome não entra
     XTitulos t2 = {0};
     CHECAR(xnuvem_parse_titulos("{\"results\":[{\"titleId\":\"FORZAHORIZON5\",\"details\":"
@@ -439,6 +453,12 @@ static void teste_nuvem(void) {
     CHECAR(xnuvem_cache_aplicar(cache, "pt-BR", &t2) == 1);
     CHECAR(!strcmp(t2.itens[0].nome, "Forza Horizon 5") && !strcmp(t2.itens[0].editora, "Xbox Game Studios"));
     CHECAR(!strcmp(t2.itens[0].capa, "https://store-images.s-microsoft.com/image/apps.1.poster"));
+    CHECAR(t2.itens[0].generos == (1u << 7 | 1u << 8) && xnuvem_sem_nome(&t2) == 1);
+    // Cache v2 (sem gêneros): o nome vale, e o catálogo é perguntado de novo
+    CHECAR(xnuvem_cache_aplicar("{\"versao\":2,\"idioma\":\"pt-BR\",\"produtos\":{\"9NKX70BBCDRN\":[\"F\",\"X\",\"C\"]}}",
+                                "pt-BR", &t2) == 1);
+    CHECAR(!strcmp(t2.itens[0].nome, "F") && t2.itens[0].generos == 0 && xnuvem_sem_nome(&t2) == 2);
+    CHECAR(xnuvem_cache_aplicar(cache, "pt-BR", &t2) == 1);
     // Cache v1 (sem capa) é descartado
     CHECAR(xnuvem_cache_aplicar("{\"versao\":1,\"idioma\":\"pt-BR\",\"produtos\":{\"9NKX70BBCDRN\":[\"F\",\"X\"]}}",
                                 "pt-BR", &t2) == -1);
@@ -459,11 +479,17 @@ static void teste_nuvem(void) {
                                 "\"hasEntitlement\":false}},{\"titleId\":\"C3\",\"details\":{\"productId\":\"P3\","
                                 "\"isFreeInStore\":true}}]}", &l));
     l.itens[2].recente = 4;
+    l.itens[2].novidade = 7;
     char *lj = xnuvem_lista_montar(&l);
-    CHECAR(lj && !strcmp(lj, "{\"versao\":1,\"jogos\":[[\"A1\",\"P1\",0],[\"C3\",\"P3\",4]]}"));
+    CHECAR(lj && !strcmp(lj, "{\"versao\":1,\"jogos\":[[\"A1\",\"P1\",0,0],[\"C3\",\"P3\",4,7]]}"));
     XTitulos l2 = {0};
     CHECAR(xnuvem_lista_aplicar(lj, &l2) && l2.total == 2 && l2.total_servidor == 2);
     CHECAR(!strcmp(l2.itens[1].titulo_id, "C3") && !strcmp(l2.itens[1].produto_id, "P3") && l2.itens[1].recente == 4);
+    CHECAR(l2.itens[1].novidade == 7 && l2.itens[0].novidade == 0);
+    XTitulos l3 = {0}; // lista salva por uma versão anterior
+    CHECAR(xnuvem_lista_aplicar("{\"versao\":1,\"jogos\":[[\"A1\",\"P1\",2]]}", &l3) && l3.itens[0].recente == 2 &&
+           l3.itens[0].novidade == 0);
+    xnuvem_liberar(&l3);
     CHECAR(l2.itens[0].tem_direito && l2.itens[0].nome[0] == '\0');
     CHECAR(!xnuvem_lista_aplicar("{\"versao\":2,\"jogos\":[[\"X\",\"Y\",0]]}", &l2) && l2.total == 2);
     CHECAR(!xnuvem_lista_aplicar("{\"versao\":1,\"jogos\":[]}", &l2));

@@ -303,6 +303,12 @@ u64 controle_botoes(void) {
     if (g_estado.ly < -meio) b |= HidNpadButton_AnyDown;
     if (g_estado.lx < -meio) b |= HidNpadButton_AnyLeft;
     if (g_estado.lx > meio) b |= HidNpadButton_AnyRight;
+    // Gatilhos: apertado na metade, solto só abaixo de um quarto (não treme no limite)
+    static bool lt, rt;
+    lt = g_estado.lt > (lt ? 16384 : 32768);
+    rt = g_estado.rt > (rt ? 16384 : 32768);
+    if (lt) b |= HidNpadButton_ZL;
+    if (rt) b |= HidNpadButton_ZR;
     return b;
 }
 

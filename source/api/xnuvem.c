@@ -142,16 +142,17 @@ typedef struct {
     bool sem_rede;
 } FilaLotes;
 
+static const char *const CABECALHOS_CATALOGO[] = {
+    "Accept: application/json",
+    "Content-Type: application/json",
+    "ms-cv: 0",
+    "calling-app-name: Xbox Cloud Gaming Web",
+    "calling-app-version: 21.0.0",
+    NULL,
+};
+
 // Pede os lotes da fila até acabarem. Só a rede: a interpretação é de quem chamou.
 static void *pedir_lotes(void *arg) {
-    static const char *const headers[] = {
-        "Accept: application/json",
-        "Content-Type: application/json",
-        "ms-cv: 0",
-        "calling-app-name: Xbox Cloud Gaming Web",
-        "calling-app-version: 21.0.0",
-        NULL,
-    };
     FilaLotes *f = arg;
     http_prazo(f->prazo_s);
     for (;;) {
@@ -162,7 +163,7 @@ static void *pedir_lotes(void *arg) {
         }
         Lote *l = &f->lotes[i];
         l->pedido = true;
-        l->ok = http_requisicao(HTTP_POST, CATALOGO_URL_PRODUTOS, headers, l->corpo, &l->r);
+        l->ok = http_requisicao(HTTP_POST, CATALOGO_URL_PRODUTOS, CABECALHOS_CATALOGO, l->corpo, &l->r);
         if (!l->ok && !f->prazo_s) // com prazo curto, pode ser só um lote lento
             __atomic_store_n(&f->sem_rede, true, __ATOMIC_RELAXED);
     }
@@ -171,7 +172,7 @@ static void *pedir_lotes(void *arg) {
 static int buscar_nomes(XTitulos *t, bool rapido) {
     int faltam = xnuvem_sem_nome(t);
     if (faltam == 0) {
-        LOG("xnuvem: catalogo: todos os nomes ja estavam no cache");
+        LOG("xnuvem: catalogo: todos os nomes e generos ja estavam no cache");
         return 0;
     }
     double t0 = agora_s();
@@ -212,9 +213,34 @@ static int buscar_nomes(XTitulos *t, bool rapido) {
         free(l->corpo);
     }
     free(f.lotes);
-    LOG("xnuvem: catalogo: %d sem nome, %d lote(s), %d falha(s), %d nome(s), %zu KB (%zu KB pela rede) em %.1f s",
+    LOG("xnuvem: catalogo: %d sem nome ou genero, %d lote(s), %d falha(s), %d completado(s), %zu KB (%zu KB pela rede) em %.1f s",
         faltam, pedidos, falhas, novos, bytes / 1024, rede / 1024, agora_s() - t0);
     return novos;
+}
+
+// Adicionados recentemente ao Game Pass: opcional. Sem resposta, ficam os da lista salva.
+static void buscar_novidades(XTitulos *t, bool rapido) {
+    double t0 = agora_s();
+    HttpResposta r;
+    http_prazo(rapido ? CATALOGO_PRAZO_S : 0);
+    bool ok = http_requisicao(HTTP_GET, CATALOGO_URL_NOVIDADES, CABECALHOS_CATALOGO, NULL, &r);
+    http_prazo(0);
+    int n = ok && r.status == 200 ? xnuvem_parse_novidades(r.corpo, t) : -1;
+    if (n >= 0) {
+        LOG("xnuvem: adicionados recentemente: %d (%.1f s)", n, agora_s() - t0);
+    } else {
+        LOG("xnuvem: adicionados recentemente indisponiveis: HTTP %ld %s", r.status, ok ? "" : r.erro);
+        XTitulos salva = {0};
+        char *lista = ler_arquivo(NX_ARQ_NUVEM_LISTA);
+        if (lista && xnuvem_lista_aplicar(lista, &salva))
+            for (int i = 0; i < salva.total; i++)
+                for (int j = 0; salva.itens[i].novidade && j < t->total; j++)
+                    if (!strcmp(salva.itens[i].titulo_id, t->itens[j].titulo_id))
+                        t->itens[j].novidade = salva.itens[i].novidade;
+        free(lista);
+        xnuvem_liberar(&salva);
+    }
+    http_resposta_liberar(&r);
 }
 
 bool xnuvem_listar(const AuthStreaming *s, XTitulos *t, bool rapido) {
@@ -250,6 +276,8 @@ bool xnuvem_listar(const AuthStreaming *s, XTitulos *t, bool rapido) {
 
     xnuvem_filtrar_ordenar(t); // só os com direito vão ao catálogo
     LOG("xnuvem: com direito: %d de %d", t->total, t->total_servidor);
+
+    buscar_novidades(t, rapido);
 
     char *cache = ler_arquivo(NX_ARQ_NUVEM_NOMES);
     int do_cache = cache ? xnuvem_cache_aplicar(cache, CATALOGO_IDIOMA, t) : -1;

@@ -85,6 +85,7 @@ void ui_definir_abas(int ativa);
 #define UI_CAPA_PX_A UI_CAPA_A
 #endif
 #define UI_MAX_CARTOES 48
+#define UI_MAX_FILTROS 16
 typedef struct {
     int x, y;
     int id;                     // devolvido por ui_area() quando tocam nele
@@ -94,7 +95,7 @@ typedef struct {
 } UiCartao;
 typedef struct {
     int y;
-    char texto[96];
+    char texto[128];
 } UiRotulo;
 typedef struct {
     UiCartao cartoes[UI_MAX_CARTOES];
@@ -104,6 +105,8 @@ typedef struct {
     int clip_topo, clip_base;   // faixa vertical onde capas e rótulos aparecem
     char nome[96], info[160];   // jogo selecionado, embaixo da grade
     char aviso[256];            // no meio da área (ex.: busca sem resultado)
+    char filtros[UI_MAX_FILTROS][32]; // v0.19.0: barra de gêneros, entre o cabeçalho e as capas
+    int n_filtros, filtro_sel;
 } UiNuvem;
 void ui_nuvem(const UiNuvem *n, const char *rodape);
 // JPEG/PNG -> RGBA w x h (preenche e corta o centro). Liberar com free(). NULL = falhou.
@@ -177,12 +180,13 @@ void ui_estatisticas_video(uint32_t *pixels, int passo, const UiEstatisticas *e)
 // Enquanto desenham, as telas anotam o que há em cada lugar.
 typedef enum {
     UI_AREA_NADA,
-    UI_AREA_BOTAO,      // rodapé e L/R das abas; indice = nome no Switch ('A', '+', 'L'...)
+    UI_AREA_BOTAO,      // rodapé e L/R das abas; indice = nome no Switch ('A', '+', 'L'...; ZL = '<', ZR = '>')
     UI_AREA_ABA,        // indice = a aba
     UI_AREA_ITEM,       // linha da lista, do menu ou das configurações
     UI_AREA_MENOS,      // setas do valor, na linha selecionada das configurações
     UI_AREA_MAIS,
     UI_AREA_CARTAO,     // indice = UiCartao.id
+    UI_AREA_FILTRO,     // indice = posição em UiNuvem.filtros
 } UiArea;
 UiArea ui_area(int x, int y, int *indice);
 void   ui_areas_limpar(void);

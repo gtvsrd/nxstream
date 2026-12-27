@@ -57,6 +57,7 @@ enum {
     HidNpadButton_Plus = 1 << 7, HidNpadButton_Minus = 1 << 8, // Menu e View
     HidNpadButton_AnyUp = 1 << 9, HidNpadButton_AnyDown = 1 << 10,
     HidNpadButton_AnyLeft = 1 << 11, HidNpadButton_AnyRight = 1 << 12,
+    HidNpadButton_ZL = 1 << 13,
 };
 typedef struct { u64 segurados, apertados; } PadState;
 void padUpdate(PadState *pad);
