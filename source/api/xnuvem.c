@@ -4,6 +4,7 @@
 #include "../core/http.h"
 #include "../core/log.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,7 +130,20 @@ bool xnuvem_carregar_salva(XTitulos *t) {
 
 // Nomes no catálogo do Game Pass, em lotes, só para os jogos que o cache do SD
 // não tem. Falha aqui não impede a lista. Retorna quantos nomes vieram.
-static int buscar_nomes(XTitulos *t) {
+typedef struct {
+    char *corpo;
+    HttpResposta r;
+    bool pedido, ok;
+} Lote;
+typedef struct {
+    Lote *lotes;
+    int total, proximo;
+    int prazo_s;             // 0 = o normal
+    bool sem_rede;
+} FilaLotes;
+
+// Pede os lotes da fila até acabarem. Só a rede: a interpretação é de quem chamou.
+static void *pedir_lotes(void *arg) {
     static const char *const headers[] = {
         "Accept: application/json",
         "Content-Type: application/json",
@@ -138,47 +152,72 @@ static int buscar_nomes(XTitulos *t) {
         "calling-app-version: 21.0.0",
         NULL,
     };
+    FilaLotes *f = arg;
+    http_prazo(f->prazo_s);
+    for (;;) {
+        int i = __atomic_fetch_add(&f->proximo, 1, __ATOMIC_RELAXED);
+        if (i >= f->total || __atomic_load_n(&f->sem_rede, __ATOMIC_RELAXED)) {
+            http_prazo(0);
+            return NULL; // sem rede: não insiste nos outros lotes
+        }
+        Lote *l = &f->lotes[i];
+        l->pedido = true;
+        l->ok = http_requisicao(HTTP_POST, CATALOGO_URL_PRODUTOS, headers, l->corpo, &l->r);
+        if (!l->ok && !f->prazo_s) // com prazo curto, pode ser só um lote lento
+            __atomic_store_n(&f->sem_rede, true, __ATOMIC_RELAXED);
+    }
+}
+
+static int buscar_nomes(XTitulos *t, bool rapido) {
     int faltam = xnuvem_sem_nome(t);
     if (faltam == 0) {
         LOG("xnuvem: catalogo: todos os nomes ja estavam no cache");
         return 0;
     }
     double t0 = agora_s();
+    FilaLotes f = {.total = (faltam + CATALOGO_LOTE - 1) / CATALOGO_LOTE,
+                   .prazo_s = rapido ? CATALOGO_PRAZO_S : 0};
+    f.lotes = calloc((size_t)f.total, sizeof *f.lotes);
+    if (!f.lotes)
+        return 0;
+    for (int i = 0; i < f.total; i++)
+        f.lotes[i].corpo = xnuvem_corpo_catalogo(t, i * CATALOGO_LOTE, CATALOGO_LOTE);
+    pthread_t outras[CATALOGO_PARALELO];
+    int n_outras = 0;
+    while (n_outras + 1 < CATALOGO_PARALELO && n_outras + 1 < f.total &&
+           pthread_create(&outras[n_outras], NULL, pedir_lotes, &f) == 0)
+        n_outras++;
+    pedir_lotes(&f); // esta thread também pede
+    for (int i = 0; i < n_outras; i++)
+        pthread_join(outras[i], NULL);
+
     size_t bytes = 0, rede = 0;
-    int lotes = 0, falhas = 0, novos = 0;
-    // Os índices contam entre os jogos ainda sem nome, que diminuem a cada lote
-    // respondido: avança só pelos que continuaram sem nome.
-    for (int inicio = 0; inicio < xnuvem_sem_nome(t);) {
-        char *corpo = xnuvem_corpo_catalogo(t, inicio, CATALOGO_LOTE);
-        if (!corpo)
-            break;
-        int antes = xnuvem_sem_nome(t);
-        HttpResposta r;
-        bool ok = http_requisicao(HTTP_POST, CATALOGO_URL_PRODUTOS, headers, corpo, &r);
-        free(corpo);
-        lotes++;
-        int n = ok && r.status == 200 ? xnuvem_parse_catalogo(r.corpo, t) : -1;
-        if (n < 0) {
-            falhas++;
-            LOG("xnuvem: catalogo (lote %d) falhou: HTTP %ld %s %.200s", lotes, r.status, ok ? "" : r.erro,
-                r.corpo ? r.corpo : "");
-        } else {
-            novos += n;
+    int pedidos = 0, falhas = 0, novos = 0;
+    for (int i = 0; i < f.total; i++) {
+        Lote *l = &f.lotes[i];
+        if (l->pedido) {
+            pedidos++;
+            int n = l->ok && l->r.status == 200 ? xnuvem_parse_catalogo(l->r.corpo, t) : -1;
+            if (n < 0) {
+                falhas++;
+                LOG("xnuvem: catalogo (lote %d) falhou: HTTP %ld %s %.200s", i + 1, l->r.status,
+                    l->ok ? "" : l->r.erro, l->r.corpo ? l->r.corpo : "");
+            } else {
+                novos += n;
+            }
+            bytes += l->r.tamanho;
+            rede += l->r.recebido ? l->r.recebido : l->r.tamanho;
+            http_resposta_liberar(&l->r);
         }
-        bytes += r.tamanho;
-        rede += r.recebido ? r.recebido : r.tamanho;
-        http_resposta_liberar(&r);
-        if (!ok)
-            break; // sem rede: não insiste nos outros lotes
-        int resolvidos = antes - xnuvem_sem_nome(t);
-        inicio += CATALOGO_LOTE - resolvidos; // os que o catálogo não conhece ficam para trás
+        free(l->corpo);
     }
+    free(f.lotes);
     LOG("xnuvem: catalogo: %d sem nome, %d lote(s), %d falha(s), %d nome(s), %zu KB (%zu KB pela rede) em %.1f s",
-        faltam, lotes, falhas, novos, bytes / 1024, rede / 1024, agora_s() - t0);
+        faltam, pedidos, falhas, novos, bytes / 1024, rede / 1024, agora_s() - t0);
     return novos;
 }
 
-bool xnuvem_listar(const AuthStreaming *s, XTitulos *t) {
+bool xnuvem_listar(const AuthStreaming *s, XTitulos *t, bool rapido) {
     g_erro[0] = '\0';
     double t0 = agora_s();
     HttpResposta r;
@@ -216,7 +255,7 @@ bool xnuvem_listar(const AuthStreaming *s, XTitulos *t) {
     int do_cache = cache ? xnuvem_cache_aplicar(cache, CATALOGO_IDIOMA, t) : -1;
     free(cache);
     LOG("xnuvem: cache de nomes: %s%d", do_cache < 0 ? "vazio ou invalido, " : "", do_cache < 0 ? 0 : do_cache);
-    if (buscar_nomes(t) > 0)
+    if (buscar_nomes(t, rapido) > 0)
         salvar_cache(t);
     xnuvem_filtrar_ordenar(t); // de novo, agora por nome
     if (!gravar_json(NX_ARQ_NUVEM_LISTA, xnuvem_lista_montar(t)))

@@ -22,6 +22,7 @@ double janela_suspenso_s(void);
 // monotônico). Volta antes se um botão mudar, mas não antes de `minimo`.
 bool janela_esperar_quadro(double minimo, double ate);
 bool janela_pediu_menu(void);     // Esc durante o jogo (uma vez por toque)
+bool janela_pediu_estatisticas(void); // F3 durante o jogo
 
 // Texto pelo teclado (busca): enquanto ligado, as letras não valem como botões
 void janela_digitar(bool sim, const char *inicial);

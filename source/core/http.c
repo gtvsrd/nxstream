@@ -10,6 +10,8 @@
 
 static __thread bool t_silencioso; // http_silencioso (por thread)
 void http_silencioso(bool sim) { t_silencioso = sim; }
+static __thread int t_prazo; // http_prazo (por thread)
+void http_prazo(int segundos) { t_prazo = segundos; }
 
 static bool g_tem_certificados = false;
 static void (*g_ao_terminar)(void) = NULL;
@@ -22,7 +24,11 @@ static void (*g_ao_terminar)(void) = NULL;
 // (principal, keepalive, renovação, encerramento da sessão antiga).
 // Não usa CURLSH para conexões: o curl não suporta compartilhar o cache de
 // conexões entre threads simultâneas.
+#ifdef __SWITCH__
 #define POOL_TAMANHO 4
+#else
+#define POOL_TAMANHO 16 // no PC as capas e o catálogo são buscados em paralelo
+#endif
 typedef struct {
     CURL *curl;
     bool  em_uso;
@@ -173,7 +179,7 @@ bool http_requisicao(HttpMetodo metodo, const char *url, const char *const *head
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, ao_receber);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, r);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, (long)HTTP_TEMPO_CONEXAO);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, (long)HTTP_TEMPO_TOTAL);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, t_prazo > 0 ? (long)t_prazo : (long)HTTP_TEMPO_TOTAL);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     // v0.11.1: respostas comprimidas (gzip/deflate). O catálogo da nuvem veio com

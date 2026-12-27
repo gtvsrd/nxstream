@@ -700,7 +700,7 @@ static void chamada_executar(Chamada *c) {
         case CH_RECEBER_ICE:     c->r = xapi_sessao_receber_ice(c->streaming, c->sessao, (XCandidatos *)c->saida); break;
         case CH_OBTER_NOVO:      c->r = obter_streaming_novo(c->conta, c->streaming); break;
         case CH_NUVEM_ACESSO:    c->r = obter_nuvem_novo(c->conta, c->streaming); break;
-        case CH_NUVEM_LISTAR:    c->r = xnuvem_listar(c->streaming, (XTitulos *)c->saida); break;
+        case CH_NUVEM_LISTAR:    c->r = xnuvem_listar(c->streaming, (XTitulos *)c->saida, true); break;
         case CH_TEMPO_ESPERA:    c->r = xapi_tempo_espera(c->streaming, c->texto); break;
         case CH_SESSOES_ATIVAS:  c->r = xapi_sessoes_ativas(c->streaming); break;
         case CH_INTERNET: { // v0.15.1: qualquer resposta do servidor (até 404) = há internet
@@ -1117,7 +1117,7 @@ static void *thread_job_nuvem(void *arg) {
             snprintf(j->erro, sizeof j->erro, "%s", auth_ultimo_erro());
     }
     if (j->st_acesso == AUTH_OK) {
-        j->ok = xnuvem_listar(&j->nuvem, &j->lista);
+        j->ok = xnuvem_listar(&j->nuvem, &j->lista, false);
         if (!j->ok)
             snprintf(j->erro, sizeof j->erro, "%s", xnuvem_ultimo_erro());
     }
@@ -1592,6 +1592,8 @@ static Passo passo_nuvem(AuthConta *conta) {
                 g_nuvem_recusado = true; // acesso recusado: renova na próxima tentativa
             return erro_nuvem("Não foi possível carregar os jogos da nuvem.", xnuvem_ultimo_erro());
         }
+        if (g_titulos.com_nome < g_titulos.total)
+            nuvem_job_iniciar(conta, false); // os nomes que faltaram chegam por trás
     }
 
     // 3. Faixa de recentes + grade de capas (v0.13.0)
@@ -1718,9 +1720,14 @@ static Passo passo_nuvem(AuthConta *conta) {
                     nv_cartao(&n, NV_X0 + c * NV_PASSO_X, scy, g_grade_idx[base + c], zona == 1 && base + c == sel_g);
             }
         }
-        // Próxima linha da grade: só pede as capas (chegam antes de rolar)
-        if (ultima_visivel >= 0 && ultima_visivel + 1 < linhas) {
-            int base = (ultima_visivel + 1 - primeira_grade) * NV_COLUNAS;
+        // Próximas linhas da grade: só pede as capas (chegam antes de rolar)
+#ifdef __SWITCH__
+        const int adiante = 1;
+#else
+        const int adiante = 4;
+#endif
+        for (int k = 1; k <= adiante && ultima_visivel >= 0 && ultima_visivel + k < linhas; k++) {
+            int base = (ultima_visivel + k - primeira_grade) * NV_COLUNAS;
             for (int c = 0; base >= 0 && c < NV_COLUNAS && base + c < g_n_grade; c++) {
                 const XTitulo *x = &g_titulos.itens[g_grade_idx[base + c]];
                 capas_pegar(x->produto_id, x->capa);
@@ -2303,7 +2310,7 @@ static void desenhar_aviso_menu(void) {
 #ifdef __SWITCH__
     const char *t = " Segure + e - por 1 s para abrir o menu ";
 #else
-    const char *t = "Menu: Esc, ou View + Menu segurados no controle";
+    const char *t = "Menu: Esc, ou View + Menu segurados  ·  F3: estatísticas";
 #endif
     sobre_cursor((SOBRE_COLUNAS - (int)strlen(t)) / 2, SOBRE_LINHAS - 2);
     sobre_printf("%s", t);
@@ -2804,6 +2811,11 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
             }
 #else // o controle do Xbox tem o botão Xbox; Esc abre e fecha o menu
             (void)mais_desde, (void)menos_desde, (void)mais_em_atalho, (void)menu_xbox_ate;
+            if (janela_pediu_estatisticas()) {
+                mostrar_estatisticas = !mostrar_estatisticas;
+                menu_mudou = true;
+                LOG("main: estatisticas %s (F3)", mostrar_estatisticas ? "ligadas" : "desligadas");
+            }
             if (janela_pediu_menu() && !esperar_soltar) {
                 if (menu_aberto && ajustes_jogo)
                     ajustes_salvar_se_mudou();

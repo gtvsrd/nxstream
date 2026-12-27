@@ -72,8 +72,17 @@
 #define CATALOGO_IDIOMA          "pt-BR"
 #define CATALOGO_URL_PRODUTOS \
     "https://catalog.gamepass.com/v3/products?market=" CATALOGO_MERCADO "&language=" CATALOGO_IDIOMA \
-    "&hydration=RemoteHighSapphire0"
+    "&hydration=RemoteLowJade0" // só nome, editora e imagens: ~18 KB por lote, contra ~210 KB do High
 #define CATALOGO_LOTE            100   // productIds por consulta (limite do serviço)
+// Quase sempre um dos lotes demora ~10 s para o servidor montar. Na 1ª abertura a
+// grade não espera por ele: aparece com os que vieram e completa por trás.
+#define CATALOGO_PRAZO_S         3
+// Lotes pedidos ao mesmo tempo. No Switch, um por vez: poucos sockets e pouca memória
+#ifdef __SWITCH__
+#define CATALOGO_PARALELO        1
+#else
+#define CATALOGO_PARALELO        8
+#endif
 
 // Token de transferência para o console (enviado em /connect)
 #define MS_URL_LIVE_TOKEN   "https://login.live.com/oauth20_token.srf"

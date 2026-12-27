@@ -185,7 +185,8 @@ void http_definir_ao_terminar(void (*f)(void)) { (void)f; }
 void http_silencioso(bool s) { (void)s; }
 char *http_codificar(const char *t) { return strdup(t); }
 
-bool xnuvem_listar(const AuthStreaming *s, XTitulos *t) {
+bool xnuvem_listar(const AuthStreaming *s, XTitulos *t, bool rapido) {
+    (void)rapido;
     (void)s;
     static const char *nomes[] = {"Aventura na Montanha", "Corrida de Cristal", "Pokémon de Teste", "Reino das Águas"};
     t->total = t->total_servidor = 40;
@@ -443,6 +444,10 @@ static void *roteiro(void *u) {
     conferir(g_botoes_vistos == 0, "o A do menu nao vai para o jogo");
     usleep(1000000);
     foto("06-estatisticas");
+    tecla(SDLK_F3);
+    conferir(ESPERAR(!g_estat, 2), "F3 esconde as estatisticas");
+    tecla(SDLK_F3);
+    conferir(ESPERAR(g_estat, 2), "F3 mostra as estatisticas");
     tecla(SDLK_ESCAPE);
     conferir(ESPERAR(g_menu_aberto, 2), "Esc abre o menu");
     for (int i = 0; i < 3; i++) tecla(SDLK_DOWN);

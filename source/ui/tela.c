@@ -1109,45 +1109,41 @@ static void num(char *buf, size_t tam, const char *fmt, double v) {
 }
 
 static void linha_est(int x, int y, int w, const char *rotulo, const char *valor, uint32_t cor_ponto) {
-    circulo((float)(x + 6), (float)(y + 12), 5, cor_ponto, 1.0f);
-    texto(x + 20, y, 19, COR_TEXTO2, rotulo, 0);
-    texto(x + w, y, 19, COR_TEXTO, valor, 2);
+    circulo((float)(x + 4), (float)(y + 10), 4, cor_ponto, 1.0f);
+    texto(x + 14, y, 16, COR_TEXTO2, rotulo, 0);
+    texto(x + w, y, 16, COR_TEXTO, valor, 2);
 }
 
+// Cartão estreito no canto (antes tinha 440 px, um terço da tela)
 void ui_estatisticas_video(uint32_t *pixels, int passo, const UiEstatisticas *e) {
     g_px = pixels;
     g_passo = passo;
-    const int x = 24, y = 24, w = 440, pad = 22;
-    const int h = 430;
-    retangulo(x - 1, y - 1, w + 2, h + 2, 19, COR_LINHA);
-    retangulo(x, y, w, h, 18, RGB(0x14, 0x14, 0x14));
+    const int x = 16, y = 16, w = 236, h = 300, pad = 12, passo_y = 25;
+    retangulo(x - 1, y - 1, w + 2, h + 2, 13, COR_LINHA);
+    retangulo(x, y, w, h, 12, RGB(0x14, 0x14, 0x14));
 
-    // Cabeçalho
-    logo(x + pad + 16, y + 32, 32);
-    texto(x + pad + 42, y + 18, 22, COR_TEXTO, "Estatísticas", 0);
-    char buf[96];
+    const int lx = x + pad, lw = w - 2 * pad;
+    int ly = y + 9;
+    char buf[96], a[32];
     int s = e->conectado_s > 0 ? e->conectado_s : 0;
     if (s >= 3600) snprintf(buf, sizeof buf, "há %d h %02d min", s / 3600, s % 3600 / 60);
     else if (s >= 60) snprintf(buf, sizeof buf, "há %d min", s / 60);
     else snprintf(buf, sizeof buf, "há %d s", s);
-    texto(x + w - pad, y + 21, 18, COR_TEXTO3, buf, 2);
-    preencher(x + pad, y + 60, w - 2 * pad, 1, COR_LINHA);
+    texto(lx, ly, 17, COR_TEXTO, "Estatísticas", 0);
+    texto(lx + lw, ly + 1, 15, COR_TEXTO3, buf, 2);
+    preencher(lx, ly + 28, lw, 1, COR_LINHA);
+    ly += 36;
 
-    const int lx = x + pad, lw = w - 2 * pad;
-    int ly = y + 74;
-    char a[32], b[32];
-
-    // Vídeo
-    snprintf(buf, sizeof buf, "%d×%d · %.0f quadros/s", e->largura, e->altura, e->fps);
+    snprintf(buf, sizeof buf, "%dp · %.0f fps", e->altura, e->fps);
     linha_est(lx, ly, lw, "Vídeo", buf, e->fps >= 55 ? COR_VERDE : e->fps >= 30 ? COR_AVISO : COR_ERRO);
-    ly += 32;
+    ly += passo_y;
 
     // Taxa + gráfico dos últimos 60 s
     num(a, sizeof a, "%.1f Mbps", e->mbps);
     linha_est(lx, ly, lw, "Taxa", a, e->mbps > 0.3f ? COR_VERDE : COR_AVISO);
-    ly += 32;
-    const int gx = lx, gy = ly, gw = lw, gh = 54;
-    retangulo(gx, gy, gw, gh, 8, RGB(0x1C, 0x1C, 0x1C));
+    ly += passo_y;
+    const int gx = lx, gy = ly, gw = lw, gh = 40;
+    retangulo(gx, gy, gw, gh, 6, RGB(0x1C, 0x1C, 0x1C));
     float maximo = 1.0f;
     for (int i = 0; i < e->hist_total; i++)
         if (e->hist_mbps[i] > maximo)
@@ -1179,56 +1175,42 @@ void ui_estatisticas_video(uint32_t *pixels, int passo, const UiEstatisticas *e)
             ant_y = vy;
         }
     }
-    ly += gh + 6;
-    texto(gx + 2, ly, 14, COR_TEXTO3, "últimos 60 s", 0);
-    num(a, sizeof a, "máx %.1f Mbps", maximo);
-    texto(gx + gw - 2, ly, 14, COR_TEXTO3, a, 2);
-    ly += 28;
+    ly += gh + 9;
 
-    // Decodificação
+    // O pior tempo fica por conta da cor: passou de um quadro (16,7 ms), atrasa a imagem
     num(a, sizeof a, "%.1f ms", e->decod_ms);
-    num(b, sizeof b, "%.1f", e->decod_ms_max);
-    snprintf(buf, sizeof buf, "%s · máx %s · %s", a, b, e->hardware ? (g_entrada == UI_SWITCH ? "NVDEC" : "placa") : "CPU");
-    linha_est(lx, ly, lw, "Decodificação", buf,
-              e->decod_ms < 12 ? COR_VERDE : e->decod_ms < 16.7f ? COR_AVISO : COR_ERRO);
-    ly += 32;
+    snprintf(buf, sizeof buf, "%s · %s", a, e->hardware ? (g_entrada == UI_SWITCH ? "NVDEC" : "placa") : "CPU");
+    linha_est(lx, ly, lw, "Decodif.", buf,
+              e->decod_ms >= 16.7f ? COR_ERRO : e->decod_ms >= 12 || e->decod_ms_max >= 16.7f ? COR_AVISO : COR_VERDE);
+    ly += passo_y;
 
-    // Tela
-    snprintf(buf, sizeof buf, "%lu pulados · %lu repetidos", e->pulados, e->repetidos);
+    snprintf(buf, sizeof buf, "%lu pulados", e->pulados);
     linha_est(lx, ly, lw, "Tela", buf, COR_VERDE);
-    ly += 32;
+    ly += passo_y;
 
-    // Áudio
     if (e->audio_ativo)
-        snprintf(buf, sizeof buf, "fila %d ms · %lu perdidos", e->audio_fila_ms, e->audio_perdidos);
+        snprintf(buf, sizeof buf, "%d ms · %lu perdidos", e->audio_fila_ms, e->audio_perdidos);
     else
         snprintf(buf, sizeof buf, "desligado");
     linha_est(lx, ly, lw, "Áudio", buf, !e->audio_ativo ? COR_ERRO : e->audio_perdidos ? COR_AVISO : COR_VERDE);
-    ly += 32;
+    ly += passo_y;
 
-    // Rede: o que faltou, o que o montador recuperou (NACK) e o que se perdeu.
-    // v0.17.0: sem a "% desordem" (na nuvem passava de 25% sem problema nenhum)
-    snprintf(buf, sizeof buf, "%lu faltaram · %lu reenv. · %lu perdas", e->rede_faltaram, e->rede_recuperados,
-             e->rede_quadros_perdidos);
+    // Pacotes que faltaram (quase todos o montador recupera, por NACK) e quadros perdidos de vez
+    snprintf(buf, sizeof buf, "%lu falhas · %lu perdas", e->rede_faltaram, e->rede_quadros_perdidos);
     linha_est(lx, ly, lw, "Rede", buf, e->rede_quadros_perdidos ? COR_AVISO : COR_VERDE);
-    ly += 32;
+    ly += passo_y;
 
-    // Conexão
     bool ka_ok = e->keepalive_status >= 200 && e->keepalive_status < 300;
     if (e->keepalive_status < 0)
-        snprintf(buf, sizeof buf, "aguardando o 1º keepalive");
+        snprintf(buf, sizeof buf, "aguardando");
     else if (ka_ok)
-        snprintf(buf, sizeof buf, "ativa · keepalive há %d s", e->keepalive_ha_s);
+        snprintf(buf, sizeof buf, "ativa");
     else
-        snprintf(buf, sizeof buf, "keepalive falhou (HTTP %ld)", e->keepalive_status);
+        snprintf(buf, sizeof buf, "falhou (HTTP %ld)", e->keepalive_status);
     linha_est(lx, ly, lw, "Sessão", buf, e->keepalive_status < 0 ? COR_TEXTO3 : ka_ok ? COR_VERDE : COR_ERRO);
-    ly += 36;
+    ly += passo_y;
 
-    preencher(x + pad, ly, w - 2 * pad, 1, COR_LINHA);
-    texto(x + w / 2, ly + 10, 16, COR_TEXTO3,
-          g_entrada == UI_SWITCH    ? "Segure + e − por 1 s para o menu"
-          : g_entrada == UI_TECLADO ? "Esc abre o menu"
-                                    : "Segure View + Menu por 1 s para o menu", 1);
+    texto(x + w / 2, ly + 1, 14, COR_TEXTO3, g_entrada == UI_SWITCH ? "Segure + e −: menu" : "F3 esconde", 1);
 }
 
 void ui_renderizar(uint32_t *pixels, int passo, double t) {

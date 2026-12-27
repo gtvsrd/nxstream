@@ -25,7 +25,7 @@ static SDL_PixelFormat g_vid_formato;
 static unsigned char *g_fonte;
 
 static enum { M_NADA, M_UI, M_VIDEO } g_modo;
-static bool g_fechada, g_no_controle, g_redesenhar, g_menu;
+static bool g_fechada, g_no_controle, g_redesenhar, g_menu, g_estatisticas;
 static bool g_tem_imagem, g_sobre_visivel;
 static double g_t0, g_desenhou;
 static char g_erro_video[160];
@@ -196,6 +196,8 @@ static void tratar_tecla(const SDL_KeyboardEvent *k) {
     }
     if (g_modo == M_VIDEO && k->key == SDLK_ESCAPE)
         g_menu = true;
+    if (g_modo == M_VIDEO && k->key == SDLK_F3)
+        g_estatisticas = true;
     u64 b = botao_da_tecla(k);
     g_teclas |= b;
     g_teclas_novas |= b;
@@ -255,6 +257,12 @@ void padUpdate(PadState *pad) {
     pad->segurados = g_teclas | controle_botoes();
     pad->apertados = g_teclas_novas;
     g_teclas_novas = 0;
+}
+
+bool janela_pediu_estatisticas(void) {
+    bool e = g_estatisticas;
+    g_estatisticas = false;
+    return e;
 }
 
 bool janela_pediu_menu(void) {

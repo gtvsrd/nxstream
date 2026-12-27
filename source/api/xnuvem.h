@@ -27,7 +27,8 @@ typedef struct {
 } XTitulos;
 
 // Lista completa (várias requisições). false = falhou (xnuvem_ultimo_erro()).
-bool xnuvem_listar(const AuthStreaming *nuvem, XTitulos *titulos);
+// rapido: não espera os nomes que o catálogo demora a dar (com_nome < total no fim).
+bool xnuvem_listar(const AuthStreaming *nuvem, XTitulos *titulos, bool rapido);
 void xnuvem_liberar(XTitulos *titulos);
 const char *xnuvem_ultimo_erro(void);
 

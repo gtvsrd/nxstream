@@ -31,7 +31,11 @@ test_jitter: test_jitter.c ../source/media/jitter.c ../source/media/jitter.h
 test_ajustes: test_ajustes.c ../source/core/ajustes.c ../source/core/ajustes.h
 	$(CC) $(CFLAGS) -o $@ test_ajustes.c ../source/core/ajustes.c ../third_party/cjson/cJSON.c -lm
 
-run: test_parse test_input test_montador test_vibracao test_ajustes test_jitter
+test_catalogo: test_catalogo.c ../source/api/xnuvem.c ../source/api/xnuvem_parse.c ../source/api/config.h
+	$(CC) $(CFLAGS) -o $@ test_catalogo.c ../source/api/xnuvem_parse.c ../third_party/cjson/cJSON.c -pthread
+
+run: test_catalogo test_parse test_input test_montador test_vibracao test_ajustes test_jitter
+	./test_catalogo
 	./test_parse
 	./test_input
 	./test_montador
@@ -40,4 +44,4 @@ run: test_parse test_input test_montador test_vibracao test_ajustes test_jitter
 	./test_jitter
 
 clean:
-	rm -f test_parse test_input test_montador test_vibracao test_ajustes test_jitter teste_token.json teste_token.json.tmp
+	rm -f test_catalogo test_parse test_input test_montador test_vibracao test_ajustes test_jitter teste_token.json teste_token.json.tmp

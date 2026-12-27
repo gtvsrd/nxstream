@@ -187,6 +187,7 @@ make -f Makefile.linux testar                 # optional: the whole app against 
 | Refresh | View | F5 |
 | Close the app | Menu | F10 |
 | In-game menu | hold View + Menu for 1 s | Esc |
+| Statistics | in the in-game menu | F3 |
 | Full screen | in Settings | F11 |
 
 - **Controller:** while its window has focus, NXStream takes the controller for itself, so Steam and the desktop do not react to it. Playing with the keyboard is not supported.
