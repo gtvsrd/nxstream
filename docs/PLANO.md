@@ -19,6 +19,7 @@
 - **v0.11.1**: carga da nuvem mais rápida (gzip, nomes no SD): 2ª abertura em 5,7 s.
 - **v0.11.4**: grava no log o motivo quando o Xbox encerra a conexão.
 - **v0.14.0**: xCloud fase X4 (experimento): depois de uma queda, tenta voltar à mesma sessão da nuvem antes de abrir uma nova.
+- **v0.19.1** (27/12): ícone do PC com as bordas na cor oposta: vermelho com borda verde, verde com borda vermelha.
 - **v0.19.0** (27/12): barra de categorias na aba Nuvem (ZL/ZR, LT/RT, PgUp/PgDn, toque ou mouse): todos, adicionados recentemente ao Game Pass e gêneros. A busca procura dentro da categoria.
 - **v0.18.4** (27/12): controle sempre a 60 envios por segundo também no Linux. Mandar cada mudança na hora (até ~120 por segundo) fazia os botões falharem no Elden Ring; com o ritmo fixo voltaram a responder.
 - **v0.18.3** (27/12): no Linux, o log conta cada botão apertado e enviado ao Xbox; `--ritmo-fixo` manda o controle a 60 por segundo, para comparar.

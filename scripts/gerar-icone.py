@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ícone do app no PC: fundo transparente, contorno preto e pontas retas.
+"""Ícone do app no PC: fundo transparente, contorno na cor oposta (vermelho com borda verde e vice-versa) e pontas retas.
 
 Gera assets/logo/NXStream-icone.svg e os PNG. Contra o serrilhado:
   - cada PNG é desenhado várias vezes maior e reduzido, com transição suave nas bordas;
@@ -13,7 +13,8 @@ import subprocess
 import tempfile
 
 PASTA = "assets/logo/"
-VERMELHO, VERDE, PRETO = "#F0353D", "#2BD46A", "#000000"
+VERMELHO, VERDE = "#F0353D", "#2BD46A"
+OPOSTA = {VERMELHO: VERDE, VERDE: VERMELHO}
 
 
 def desenho(z):
@@ -40,11 +41,11 @@ def desenho(z):
 
     linhas = []
     for inicio, cor in ((144.6, VERMELHO), (-35.4, VERDE)):
-        for cr, w, sobra in ((PRETO, anel + 2 * contorno, contorno), (cor, anel, 0)):
+        for cr, w, sobra in ((OPOSTA[cor], anel + 2 * contorno, contorno), (cor, anel, 0)):
             linhas.append(f'<path d="{arco(inicio, inicio + 158.3, sobra)}" fill="none" stroke="{cr}" stroke-width="{w:g}"/>')
     for meia, cor in ((n, VERMELHO), (x, VERDE)):
         pontos = " ".join(f"{a:.3f},{b:.3f}" for a, b in meia + [(-a, -b) for a, b in meia])
-        linhas.append(f'<polygon points="{pontos}" fill="{PRETO}" stroke="{PRETO}" '
+        linhas.append(f'<polygon points="{pontos}" fill="{OPOSTA[cor]}" stroke="{OPOSTA[cor]}" '
                       f'stroke-width="{2 * contorno:g}" stroke-linejoin="round"/>')
         linhas.append(f'<polygon points="{pontos}" fill="{cor}"/>')
     corpo = "\n".join("    " + linha for linha in linhas)
@@ -63,6 +64,8 @@ with tempfile.TemporaryDirectory() as tmp:
                        input=desenho(z).encode(), check=True)
         # area: média exata, nítida nos pequenos; bilinear: mistura também o vizinho, mais suave
         filtro = "area" if z <= 32 else "bilinear"
+        # premultiply: sem ele, o preto dos pixels transparentes escurece a beirada
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", grande, "-vf",
-                        f"scale={z}:{z}:flags={filtro}+accurate_rnd+full_chroma_int,format=rgba",
+                        f"format=gbrap16,premultiply=inplace=1,scale={z}:{z}:flags={filtro}+accurate_rnd+full_chroma_int,"
+                        "unpremultiply=inplace=1,format=rgba",
                         f"{PASTA}NXStream-icone-{z}.png"], check=True)
