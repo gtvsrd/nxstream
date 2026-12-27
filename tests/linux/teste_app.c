@@ -467,6 +467,8 @@ static void bateria_de_botoes(const char *nome) {
     unsigned esperado[N * 2], semente = 7;
     ESPERAR(!g_botoes, 1);
     g_n_hist = 0;
+    int pacotes = g_inputs;
+    double comeco = agora();
     for (int i = 0; i < N; i++) {
         semente = semente * 1103515245 + 12345;
         int k = (int)(semente >> 16) % 10, dura = i % 4 == 3 ? 20 : 60 + (int)(semente >> 20) % 80;
@@ -481,6 +483,9 @@ static void bateria_de_botoes(const char *nome) {
             }
         }
     }
+    double ritmo = (g_inputs - pacotes) / (agora() - comeco);
+    printf("       %.1f pacotes por segundo com os analogicos em movimento\n", ritmo);
+    conferir(ritmo > 57 && ritmo < 63, "ritmo fixo mesmo com os analogicos em movimento");
     SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTX, 0);
     ESPERAR(g_n_hist >= N * 2, 1);
     int certos = 0, total = g_n_hist;
@@ -766,8 +771,8 @@ int main(int argc, char **argv) {
     pthread_t a, b;
     pthread_create(&b, NULL, thread_video, NULL);
     pthread_create(&a, NULL, roteiro, NULL);
-    char *args[] = {"nxstream", getenv("TESTE_RITMO") ? "--ritmo-fixo" : NULL, NULL};
-    int rc = nx_main(args[1] ? 2 : 1, args);
+    char *args[] = {"nxstream", NULL};
+    int rc = nx_main(1, args);
     pthread_join(a, NULL);
     conferir(rc == 0, "app terminou sem erro");
     g_parar = true;

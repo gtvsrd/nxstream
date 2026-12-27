@@ -13,7 +13,6 @@ bool controle_abrir(SDL_JoystickID id);
 // Lê o controle. foco = janela em foco; sem foco o Xbox recebe o controle parado.
 void controle_atualizar(bool foco);
 u64  controle_botoes(void);                      // para as telas: botões e analógico esquerdo
-bool controle_mudou(void);                       // algo mudou desde o último controle_ler()
 // Com a janela em foco o controle fica só para o app: sem isso a Steam e o KDE
 // recebem os mesmos botões e reagem no meio do jogo. Fora de foco, volta a todos.
 void controle_reservar(bool sim);

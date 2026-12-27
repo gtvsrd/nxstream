@@ -45,7 +45,7 @@ Regra geral: **`auth`, `xbox_api` e a montagem de pacotes de `input` não depend
 | Rede | WebRTC: recebe pacotes de vídeo e áudio, envia dados |
 | Vídeo | Decodifica quadros e entrega para a thread principal desenhar |
 | Áudio | Decodifica Opus e alimenta a saída de som |
-| Input | A cada ~8 ms, lê o estado do controle e envia **um** pacote com tudo que mudou no intervalo |
+| Input | 60 vezes por segundo, lê o estado do controle e envia **um** pacote com tudo que mudou no intervalo |
 
 O envio em ritmo fixo do input é a correção principal para as quedas com muitos comandos: em vez de um pacote por toque de botão (que inunda o canal numa rajada), sai sempre um pacote por intervalo, com tamanho e frequência previsíveis. Se um envio falhar, o próximo simplesmente leva o estado atualizado. Nada derruba a sessão por isso.
 

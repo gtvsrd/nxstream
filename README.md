@@ -6,7 +6,7 @@
 <img src="https://img.shields.io/badge/platform-Nintendo%20Switch%20%7C%20Linux-e60012" alt="Platform">
 <img src="https://img.shields.io/badge/language-C-blue" alt="Language">
 <img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="License">
-<img src="https://img.shields.io/badge/version-0.18.3-2bd46a" alt="Version">
+<img src="https://img.shields.io/badge/version-0.18.4-2bd46a" alt="Version">
 <img src="https://img.shields.io/badge/status-beta-orange" alt="Status">
 </p>
 
@@ -208,7 +208,6 @@ make -f Makefile.linux testar                 # optional: the whole app against 
 - **Controller:** while its window has focus, NXStream takes the controller for itself, so Steam and the desktop do not react to it. Playing with the keyboard or mouse is not supported.
 - **Video decoding:** *Automática* uses the CPU on PCs with 8 threads or more, where it adds slightly less delay, and the graphics card (NVDEC, VA-API or Vulkan) on smaller ones. You can choose either in Settings.
 - **Slow network:** pick 720p in Settings, or run `nxstream --720p` for one session. `--tela-cheia` starts in full screen.
-- **Controller feels off in a game:** try `nxstream --ritmo-fixo`, which sends the controller at a steady 60 times per second, as on the Switch. By default, changes are sent right away (up to about 120 per second).
 - **Bluetooth headphones** add their own sound delay (often 150 ms or more), and on some PCs they disturb the Wi-Fi.
 - Sign-in, settings and log are kept in `~/.local/share/nxstream`.
 

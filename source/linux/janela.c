@@ -516,13 +516,13 @@ void video_tela_encerrar(void) {
 bool video_tela_ativa(void) { return g_modo == M_VIDEO; }
 const char *video_tela_erro(void) { return g_erro_video; }
 
-bool janela_esperar_quadro(double minimo, double ate) {
+bool janela_esperar_quadro(double ate) {
     for (;;) {
         bombear();
         if (decod_tem_quadro())
             return true;
         double agora = relogio_s();
-        if (agora >= ate || g_fechada || g_redesenhar || g_menu || (agora >= minimo && controle_mudou()))
+        if (agora >= ate || g_fechada || g_redesenhar || g_menu)
             return false;
         SDL_DelayNS(1000000);
     }

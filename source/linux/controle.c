@@ -25,7 +25,7 @@ static bool g_reservado;
 
 static EstadoControle g_estado;
 static uint16_t g_apertados;       // desde a última leitura: um toque rápido não se perde
-static bool g_mudou, g_foco;
+static bool g_foco;
 static double g_leitura = -1;      // último controle_ler()
 static bool g_esperar_soltar;
 
@@ -276,7 +276,6 @@ void controle_atualizar(bool foco) {
     else if (!g_foco && s.botoes)
         g_esperar_soltar = true; // apertado antes de a janela ganhar o foco
     g_foco = foco;
-    g_mudou |= memcmp(&s, &g_estado, sizeof s) != 0;
     // Só o que foi apertado agora: um botão já enviado e solto não pode ir de novo.
     // No direcional vale o último lado; somar dois toques daria uma diagonal falsa.
     const uint16_t cruz = XB_CIMA | XB_BAIXO | XB_ESQUERDA | XB_DIREITA;
@@ -319,7 +318,6 @@ void controle_ler(PadState *pad, EstadoControle *saida) {
     *saida = g_estado;
     saida->botoes |= g_apertados;
     g_apertados = 0;
-    g_mudou = false;
     const uint16_t combo = XB_VIEW | XB_MENU;
     if ((saida->botoes & combo) == combo)
         saida->botoes &= (uint16_t)~combo; // os dois juntos abrem o menu do app: não chegam ao jogo
@@ -337,8 +335,6 @@ void controle_ler(PadState *pad, EstadoControle *saida) {
     if (!g_estado.botoes) // só depois de zerar: g_apertados pode trazer um botão apertado e solto na espera
         g_esperar_soltar = false;
 }
-
-bool controle_mudou(void) { return g_mudou; }
 
 void controle_encerrar(void) {
     if (!g_pad)

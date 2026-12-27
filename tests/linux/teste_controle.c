@@ -122,10 +122,8 @@ static void testar_reserva(void) {
         conferir(controle_reservado(), "reserva com o controle solto");
         teclas_vistas(outro);
         emitir(u, EV_KEY, BTN_THUMBL, 1);
-        conferir(controle_mudou() == false, "nada mudou antes da leitura");
         SDL_UpdateGamepads();
         controle_atualizar(true);
-        conferir(controle_mudou(), "mudanca avisada na hora");
         conferir(ler(true).botoes == XB_LS && teclas_vistas(outro) == 0, "com reserva so o app recebe");
         emitir(u, EV_KEY, BTN_THUMBL, 0);
         ler(true);

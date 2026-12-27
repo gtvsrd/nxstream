@@ -16,11 +16,10 @@
 bool janela_abrir(void);
 void janela_destruir(void);
 
-static bool g_720p, g_ritmo_fixo;
+static bool g_720p;
 static int g_trava = -1;
 
 bool linux_forcar_720p(void) { return g_720p; }
-bool linux_ritmo_fixo(void) { return g_ritmo_fixo; }
 
 // Token e log ficam em $XDG_DATA_HOME/nxstream, só para o usuário. Os caminhos de
 // config.h são relativos (NX_PASTA_APP "."), então basta entrar na pasta.
@@ -56,7 +55,7 @@ bool linux_iniciar(int argc, char *argv[], int *saida) {
         if (!strcmp(argv[i], "--720p")) {
             g_720p = true;
         } else if (!strcmp(argv[i], "--ritmo-fixo")) {
-            g_ritmo_fixo = true;
+            continue; // v0.18.3: para comparar; hoje é sempre assim
         } else if (!strcmp(argv[i], "--tela-cheia")) {
             cheia = true;
         } else if (!strcmp(argv[i], "--versao") || !strcmp(argv[i], "--version")) {
@@ -64,10 +63,9 @@ bool linux_iniciar(int argc, char *argv[], int *saida) {
             *saida = 0;
             return false;
         } else {
-            printf("NXStream %s para Linux\nUso: %s [--tela-cheia] [--720p] [--ritmo-fixo]\n"
+            printf("NXStream %s para Linux\nUso: %s [--tela-cheia] [--720p]\n"
                    "  --tela-cheia  abre em tela cheia (F11 alterna)\n"
                    "  --720p        menos qualidade desta vez, para redes lentas\n"
-                   "  --ritmo-fixo  controle a 60 envios por segundo, como no Switch\n"
                    "Dados e log: ~/.local/share/nxstream\n", APP_VERSION, argv[0]);
             *saida = strcmp(argv[i], "--ajuda") && strcmp(argv[i], "--help") ? 2 : 0;
             return false;
@@ -84,7 +82,7 @@ bool linux_iniciar(int argc, char *argv[], int *saida) {
         return false;
     }
     log_iniciar(NX_ARQ_LOG, isatty(STDERR_FILENO));
-    LOG("main: versao %s para Linux%s%s", APP_VERSION, g_720p ? ", --720p" : "", g_ritmo_fixo ? ", --ritmo-fixo" : "");
+    LOG("main: versao %s para Linux%s", APP_VERSION, g_720p ? ", --720p" : "");
     if (!janela_abrir()) {
         fprintf(stderr, "NXStream: a janela não abriu (detalhes em ~/.local/share/nxstream/NXStream.log)\n");
         janela_destruir();

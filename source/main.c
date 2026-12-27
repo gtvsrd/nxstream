@@ -2466,7 +2466,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
     bool primeiro_botao_logado = false;
 #ifndef __SWITCH__
     // Pacotes de controle: 60 por segundo, ou antes se um botão mudar (até a cada 8 ms)
-    double ultimo_envio = 0, proximo_envio = 0;
+    double proximo_envio = 0;
 #endif
 
     for (;;) {
@@ -2852,10 +2852,9 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
 #ifdef __SWITCH__
             long long pts = video_tela_desenhar(decod_pegar_quadro()); // espera o vsync
 #else
-            // Quadro novo, botão ou a hora do próximo pacote: o que vier primeiro
+            // Quadro novo ou a hora do próximo pacote: o que vier primeiro
             double base = relogio_s() - segundos_desde(inicio);
-            bool tem = janela_esperar_quadro(base + (linux_ritmo_fixo() ? proximo_envio : ultimo_envio + 0.008),
-                                             base + proximo_envio);
+            bool tem = janela_esperar_quadro(base + proximo_envio);
             long long pts = video_tela_desenhar(tem ? decod_pegar_quadro() : NULL);
 #endif
             if (pts >= 0 && num_metadados < INPUT_MAX_METADADOS) {
@@ -2978,12 +2977,13 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
 #ifdef __SWITCH__
             const bool enviar = true;
 #else
-            const bool enviar = agora >= proximo_envio ||
-                                (!linux_ritmo_fixo() && controle_mudou() && agora - ultimo_envio >= 0.008);
+            // Sempre 60 por segundo, como no Switch. Até a v0.18.3 uma mudança saía na
+            // hora (até ~120 por segundo com os analógicos em movimento), e no Elden Ring
+            // os botões deixavam de responder.
+            const bool enviar = agora >= proximo_envio;
             if (enviar) {
-                ultimo_envio = agora;
                 proximo_envio = agora - proximo_envio < 1.0 / 60 ? proximo_envio + 1.0 / 60 : agora + 1.0 / 60;
-                if (proximo_envio < agora + 0.008) // saiu antes da hora por causa de um botão
+                if (proximo_envio < agora + 0.008) // o anterior atrasou: não manda dois quase juntos
                     proximo_envio = agora + 1.0 / 60;
             }
 #endif

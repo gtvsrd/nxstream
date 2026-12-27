@@ -11,7 +11,6 @@
 // Argumentos, pasta de dados, log e janela. false = sair com *saida.
 bool linux_iniciar(int argc, char *argv[], int *saida);
 bool linux_forcar_720p(void);     // --720p: ganha da configuração
-bool linux_ritmo_fixo(void);      // --ritmo-fixo: sem envios antes da hora quando um botão muda
 void linux_encerrar(void);
 
 bool janela_aberta(void);         // false = o usuário fechou a janela
@@ -20,9 +19,8 @@ bool janela_abrir_endereco(const char *url); // no navegador do sistema
 // Tempo de suspensão do PC desde a última chamada, em segundos
 double janela_suspenso_s(void);
 
-// Jogo: espera um quadro novo (true) ou, sem ele, até `ate` (segundos do relógio
-// monotônico). Volta antes se um botão mudar, mas não antes de `minimo`.
-bool janela_esperar_quadro(double minimo, double ate);
+// Jogo: espera um quadro novo (true) ou, sem ele, até `ate` (segundos do relógio monotônico)
+bool janela_esperar_quadro(double ate);
 Toque *janela_toque(void);        // mouse, como se fosse o dedo na tela
 bool janela_pediu_menu(void);     // Esc ou botão direito durante o jogo (uma vez por toque)
 bool janela_pediu_estatisticas(void); // F3 durante o jogo
