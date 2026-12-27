@@ -61,6 +61,8 @@ Lista do que falta testar no Switch, em ordem de prioridade. Quando um teste é 
 
 | Versão | Teste | O que fazer | O que observar no log |
 |---|---|---|---|
+| v0.18.0 | Toque na tela | No portátil: tocar nas abas, num console, nos botões do rodapé, nas setas das configurações e nas capas (1º toque escolhe, 2º joga); arrastar a grade | Tudo responde, e arrastar não abre jogo |
+| v0.18.0 | Toque no jogo | Tocar na tela jogando; depois abrir o menu (+ e − por 1 s) e tocar nas opções | O jogo não recebe os toques; o menu responde |
 | v0.17.0 | Som com a rede ruim | Jogar na nuvem à noite por 15 min ou mais (como o Balatro de 09/12) | Nas estatísticas, `fila X/Y ms`: o alvo (Y) sobe quando a rede oscila; no fim, `audio: encerrado (... refeitos pelo FEC, ... ms cortados, alvo da fila ate N ms)`. O esperado é bem menos som cortado que na v0.16.3 (60 s em 22 min) e picotes mais raros |
 | v0.17.0 | Som com a rede boa | Jogar no Xbox de casa por 10 min | Alvo em 40 ms o tempo todo (`fila X/40 ms`) e o som junto com a imagem, como antes |
 | v0.17.0 | Fechar pelo HOME | Durante um jogo (nuvem ou console): HOME, X (fechar o software) | `sistema: pedido para fechar o app (HOME)...`, depois `xapi: sessao encerrada` e `NXStream encerrado` no fim do log |
@@ -514,6 +516,12 @@ Arquivo `/switch/NXStream/ajustes.json` (módulo `source/core/ajustes.c`, testad
 - **Fechar pelo HOME:** `appletLockExit()`: o sistema avisa o app, que encerra a conexão e a sessão antes de sair (log: `sistema: pedido para fechar o app (HOME)`). Se o app travar, o sistema fecha à força em 15 s.
 - **Estatísticas:** "reordenados" (chegaram fora de ordem a tempo) e "faltaram" (precisaram de NACK ou se perderam) separados no log; o cartão mostra "faltaram · reenv. · perdas". As estatísticas de áudio trazem `refeitos` e `fila X/Y ms` (fila/alvo).
 - **Vibração:** a contagem zera a cada conexão (antes só a primeira conexão do app mostrava os primeiros relatórios no log).
+
+### Linux, toque e mouse (v0.18.0)
+
+- **Toque e mouse:** cada tela anota as áreas tocáveis enquanto desenha (`area()` em `source/ui/tela.c`), e `ui_area()` diz o que há num ponto. `source/input/toque.c` separa toque de arrasto (testado em `tests/test_toque.c`). `ler_toque()` em `source/main.c` transforma os dois nos mesmos botões do controle, ou em `BOTAO_TOQUE` para linhas, setas e capas. No jogo, só o menu tem áreas.
+- **Tamanho das telas:** o desenho continua pensado em 1280x720; `ui_definir_saida()` informa o tamanho da imagem, e cada função básica converte para pixels. No Switch a escala é 1 e a imagem sai como antes (comparada tela a tela; as capas ampliadas do Perfil mudam em até 2 níveis de cor). No PC, 1920x1010 leva ~2 ms por quadro num Ryzen 7 5700X3D.
+- **Testes no PC:** `make -f Makefile.linux -j4 testar` clica em todas as telas e confere cinco tamanhos de janela. O toque no Switch ainda não foi testado num aparelho.
 
 As próximas fases recebem seus checklists aqui quando começarem.
 

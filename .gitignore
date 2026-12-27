@@ -15,5 +15,6 @@ tests/test_vibracao
 tests/test_ajustes
 tests/ui/capa_teste.jpg
 tests/test_jitter
+tests/test_toque
 build-linux/
 nxstream-linux

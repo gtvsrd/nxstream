@@ -19,6 +19,10 @@
 
 #define UI_LARGURA 1280
 #define UI_ALTURA  720
+// Medidas das telas. No PC a imagem tem o tamanho da janela (v0.18.0): tudo é
+// desenhado nesse tamanho, e o cabeçalho e o rodapé encostam nas bordas dela.
+void ui_definir_saida(int largura_px, int altura_px);
+void ui_ponto(float px, float py, int *x, int *y); // pixel da imagem -> medidas da tela
 
 typedef enum { UI_ERRO, UI_AVISO, UI_INFO } UiTipo;
 
@@ -69,13 +73,21 @@ void ui_definir_abas(int ativa);
 
 // --- Jogos na nuvem (v0.13.0): faixa de recentes + grade de capas -----------
 // Quem chama faz o layout (posição de cada capa, já com a rolagem); a tela só
-// desenha. Capas: RGBA UI_CAPA_L x UI_CAPA_A (ui_decodificar_capa); NULL =
+// desenha. Capas: RGBA UI_CAPA_PX_L x UI_CAPA_PX_A (ui_decodificar_capa); NULL =
 // ainda não chegou (aparece o nome no lugar).
 #define UI_CAPA_L 140
 #define UI_CAPA_A 210
+#ifdef NX_LINUX // capas com mais detalhe: a janela costuma ser maior que 720p
+#define UI_CAPA_PX_L (UI_CAPA_L * 2)
+#define UI_CAPA_PX_A (UI_CAPA_A * 2)
+#else
+#define UI_CAPA_PX_L UI_CAPA_L
+#define UI_CAPA_PX_A UI_CAPA_A
+#endif
 #define UI_MAX_CARTOES 48
 typedef struct {
     int x, y;
+    int id;                     // devolvido por ui_area() quando tocam nele
     char nome[64];
     const uint32_t *capa;
     bool selecionado;
@@ -160,6 +172,22 @@ typedef struct {
     int   hist_total;
 } UiEstatisticas;
 void ui_estatisticas_video(uint32_t *pixels, int passo, const UiEstatisticas *e);
+
+// --- Toque e mouse (v0.18.0) -------------------------------------------------
+// Enquanto desenham, as telas anotam o que há em cada lugar.
+typedef enum {
+    UI_AREA_NADA,
+    UI_AREA_BOTAO,      // rodapé e L/R das abas; indice = nome no Switch ('A', '+', 'L'...)
+    UI_AREA_ABA,        // indice = a aba
+    UI_AREA_ITEM,       // linha da lista, do menu ou das configurações
+    UI_AREA_MENOS,      // setas do valor, na linha selecionada das configurações
+    UI_AREA_MAIS,
+    UI_AREA_CARTAO,     // indice = UiCartao.id
+} UiArea;
+UiArea ui_area(int x, int y, int *indice);
+void   ui_areas_limpar(void);
+// A tela atual rola nessa direção? (nas outras, arrastar não faz nada)
+bool   ui_arrastavel(bool vertical);
 
 // Redesenha a tela atual e a mostra (espera o vsync).
 void ui_desenhar(void);

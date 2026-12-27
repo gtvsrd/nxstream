@@ -34,6 +34,7 @@
 #include "media/audio.h"
 #include "input/controle.h"
 #include "input/vibracao.h"
+#include "input/toque.h"
 #include "core/ajustes.h"
 #include "ui/sobreposicao.h"
 #include "ui/tela.h"
@@ -312,6 +313,7 @@ static void foto_buscar(const AuthConta *conta) {
 // (uma chamada de rede em andamento termina antes) com aba_trocar(). Fora da
 // interface (vídeo) L e R vão para o jogo; no login não há abas.
 // ---------------------------------------------------------------------------
+#define BOTAO_TOQUE (1ULL << 61) // tocaram ou clicaram em g_tocado (linha, seta ou capa)
 #define BOTAO_ABA (1ULL << 62) // "botão" devolvido por quadro() enquanto há pedido
 // v0.16.1: quatro abas (Consoles, Nuvem, Configurações, Perfil); L e R andam
 // entre elas e dão a volta. g_aba_nuvem continua sendo a última aba de jogos
@@ -465,6 +467,9 @@ static void ajustes_salvar_se_mudou(void) {
         ajustes_zona_pct(&g_aj), g_aj.tv_1080p ? "1080p" : "720p");
 }
 
+// O que tocaram na tela, enquanto quadro() devolve BOTAO_TOQUE
+static struct { UiArea tipo; int indice; bool arrasto; } g_tocado;
+
 // Um botão apertado com as configurações abertas. false = fechar.
 static bool ajustes_tratar(u64 b) {
     if (b & (HidNpadButton_B | HidNpadButton_ZR)) {
@@ -476,6 +481,14 @@ static bool ajustes_tratar(u64 b) {
     else if (b & HidNpadButton_AnyDown)
         g_aj_sel = (g_aj_sel + 1) % AJ_ITENS;
     int passo = (b & HidNpadButton_AnyLeft) ? -1 : (b & (HidNpadButton_AnyRight | HidNpadButton_A)) ? 1 : 0;
+    // O 1º toque na linha a escolhe (e mostra a explicação); as setas, ou outro toque, mudam
+    if ((b & BOTAO_TOQUE) && g_tocado.indice >= 0 && g_tocado.indice < AJ_ITENS) {
+        if (g_tocado.tipo == UI_AREA_MENOS)
+            passo = -1;
+        else if (g_tocado.tipo == UI_AREA_MAIS || (g_tocado.tipo == UI_AREA_ITEM && g_aj_sel == g_tocado.indice))
+            passo = 1;
+        g_aj_sel = g_tocado.indice;
+    }
     if (passo) {
         switch (g_aj_sel) {
             case AJ_VIBRACAO: g_aj.vibracao = (g_aj.vibracao + VIB_NIVEIS + passo) % VIB_NIVEIS; break;
@@ -496,6 +509,57 @@ static bool ajustes_tratar(u64 b) {
     return true;
 }
 
+
+// Toque na tela do Switch e mouse no PC (v0.18.0): viram os mesmos botões do
+// controle. Linhas, setas e capas vêm como BOTAO_TOQUE, com os dados em g_tocado.
+static u64 ler_toque(void) {
+#ifdef __SWITCH__
+    static Toque toque;
+    HidTouchScreenState estado = {0};
+    if (g_em_foco)
+        hidGetTouchScreenStates(&estado, 1);
+    toque_atualizar(&toque, estado.count > 0, (int)estado.touches[0].x, (int)estado.touches[0].y);
+    Toque *t = &toque;
+#else
+    Toque *t = janela_toque();
+#endif
+    static const struct { char nome; u64 botao; } BOTOES[] = {
+        {'A', HidNpadButton_A}, {'B', HidNpadButton_B}, {'X', HidNpadButton_X}, {'Y', HidNpadButton_Y},
+        {'+', HidNpadButton_Plus}, {'-', HidNpadButton_Minus}, {'L', HidNpadButton_L}, {'R', HidNpadButton_R},
+    };
+    int x, y, indice = 0;
+    g_tocado.tipo = UI_AREA_NADA;
+    if (toque_pegar(t, &x, &y)) {
+        UiArea a = ui_area(x, y, &indice);
+        if (a == UI_AREA_BOTAO) {
+            for (size_t i = 0; i < sizeof BOTOES / sizeof *BOTOES; i++)
+                if (BOTOES[i].nome == indice)
+                    return BOTOES[i].botao;
+        } else if (a == UI_AREA_ABA) {
+            if (g_abas_ativas && ui_ativa()) {
+                g_aba_alvo = indice;
+                g_aba_pedida = g_aba_alvo != g_aba_atual;
+                ui_definir_abas(g_aba_alvo);
+            }
+        } else if (a != UI_AREA_NADA) {
+            g_tocado.tipo = a;
+            g_tocado.indice = indice;
+            g_tocado.arrasto = false;
+            return BOTAO_TOQUE;
+        }
+        return 0;
+    }
+    int passo = toque_passo(t);
+    if (!passo || !ui_ativa() || !ui_arrastavel(t->vertical))
+        return 0;
+    if (t->vertical)
+        return passo > 0 ? HidNpadButton_AnyDown : HidNpadButton_AnyUp;
+    // Para o lado: a faixa que anda é a de onde o dedo saiu
+    g_tocado.tipo = ui_area(t->x0, t->y0, &indice);
+    g_tocado.indice = indice;
+    g_tocado.arrasto = true;
+    return BOTAO_TOQUE | (passo > 0 ? HidNpadButton_AnyRight : HidNpadButton_AnyLeft);
+}
 
 static u64 quadro(bool *fechar) {
     uint32_t *nova = __atomic_exchange_n(&g_foto_nova, NULL, __ATOMIC_ACQUIRE);
@@ -556,7 +620,7 @@ static u64 quadro(bool *fechar) {
     }
 
     padUpdate(&g_controle);
-    u64 b = padGetButtonsDown(&g_controle);
+    u64 b = padGetButtonsDown(&g_controle) | ler_toque();
     if (g_abas_ativas && ui_ativa()) {
         if (b & (HidNpadButton_L | HidNpadButton_R)) {
             // A aba de destino acende na hora; apertar de novo antes de a tela
@@ -1281,7 +1345,8 @@ static int nv_linha(int r, bool tem_faixa, int *cartao_y) {
     return y;
 }
 
-static void nv_cartao(UiNuvem *n, int x, int y, int idx, bool selecionado) {
+#define CARTAO_GRADE 100000 // ids dos cartões: a faixa conta de 0, a grade daqui em diante
+static void nv_cartao(UiNuvem *n, int x, int y, int idx, bool selecionado, int id) {
     if (n->n_cartoes >= UI_MAX_CARTOES)
         return;
     const XTitulo *t = &g_titulos.itens[idx];
@@ -1291,6 +1356,7 @@ static void nv_cartao(UiNuvem *n, int x, int y, int idx, bool selecionado) {
     copiar_utf8(c->nome, sizeof c->nome, t->nome[0] ? t->nome : t->titulo_id);
     c->capa = capas_pegar(t->produto_id, t->capa);
     c->selecionado = selecionado;
+    c->id = id;
 }
 
 static int comparar_por_nome(const void *a, const void *b) {
@@ -1531,6 +1597,7 @@ static Passo passo_perfil(AuthConta *conta) {
             copiar_utf8(c->nome, sizeof c->nome, t->nome[0] ? t->nome : t->titulo_id);
             c->capa = capas_pegar(t->produto_id, t->capa);
             c->selecionado = i == sel;
+            c->id = i;
         }
         if (n) {
             const XTitulo *t = &g_titulos.itens[idx[sel]];
@@ -1549,6 +1616,11 @@ static Passo passo_perfil(AuthConta *conta) {
             return PASSO_SAIR;
         if (b & BOTAO_ABA)
             return aba_trocar();
+        if ((b & BOTAO_TOQUE) && !g_tocado.arrasto && g_tocado.tipo == UI_AREA_CARTAO && g_tocado.indice < n) {
+            if (sel == g_tocado.indice) // 1º toque escolhe, o 2º joga
+                b |= HidNpadButton_A;
+            sel = g_tocado.indice;
+        }
         if ((b & HidNpadButton_AnyLeft) && sel > 0)
             sel--;
         if ((b & HidNpadButton_AnyRight) && sel < n - 1)
@@ -1712,12 +1784,13 @@ static Passo passo_nuvem(AuthConta *conta) {
                     int x = NV_X0 + (int)((i - fx) * NV_PASSO_X);
                     if (x < 0 || x + UI_CAPA_L > UI_LARGURA)
                         continue;
-                    nv_cartao(&n, x, scy, g_faixa_idx[i], zona == 0 && i == sel_f);
+                    nv_cartao(&n, x, scy, g_faixa_idx[i], zona == 0 && i == sel_f, i);
                 }
             } else {
                 int base = (r - primeira_grade) * NV_COLUNAS;
                 for (int c = 0; c < NV_COLUNAS && base + c < g_n_grade; c++)
-                    nv_cartao(&n, NV_X0 + c * NV_PASSO_X, scy, g_grade_idx[base + c], zona == 1 && base + c == sel_g);
+                    nv_cartao(&n, NV_X0 + c * NV_PASSO_X, scy, g_grade_idx[base + c], zona == 1 && base + c == sel_g,
+                              CARTAO_GRADE + base + c);
             }
         }
         // Próximas linhas da grade: só pede as capas (chegam antes de rolar)
@@ -1770,6 +1843,19 @@ static Passo passo_nuvem(AuthConta *conta) {
             return PASSO_SAIR;
         if (b & BOTAO_ABA)
             return aba_trocar(); // outra aba
+        if ((b & BOTAO_TOQUE) && g_tocado.tipo == UI_AREA_CARTAO) {
+            const int z = g_tocado.indice >= CARTAO_GRADE, i = g_tocado.indice - (z ? CARTAO_GRADE : 0);
+            if (g_tocado.arrasto) {
+                zona = z && g_n_grade ? 1 : 0;
+            } else if (i < (z ? g_n_grade : g_n_faixa)) {
+                if (zona == z && i == (z ? sel_g : sel_f)) {
+                    b |= HidNpadButton_A; // 1º toque escolhe (e mostra o nome), o 2º joga
+                } else {
+                    zona = z;
+                    *(z ? &sel_g : &sel_f) = i;
+                }
+            }
+        }
         if ((b & HidNpadButton_B) && g_busca[0]) {
             g_busca[0] = '\0';
             nuvem_montar_indices();
@@ -1968,7 +2054,8 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
         }
 
         u64 b = esperar_botao(HidNpadButton_A | HidNpadButton_Y | HidNpadButton_X | HidNpadButton_Plus |
-                              HidNpadButton_Minus | BOTAO_ABA | HidNpadButton_AnyUp | HidNpadButton_AnyDown);
+                              HidNpadButton_Minus | BOTAO_ABA | BOTAO_TOQUE | HidNpadButton_AnyUp |
+                              HidNpadButton_AnyDown);
         mensagem = NULL;
         if (b == 0 || (b & HidNpadButton_Plus))
             return PASSO_SAIR;
@@ -1982,6 +2069,10 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
 #else
             return PASSO_LISTA;
 #endif
+        if ((b & BOTAO_TOQUE) && g_tocado.tipo == UI_AREA_ITEM && g_tocado.indice < total) {
+            sel = g_tocado.indice;
+            b |= HidNpadButton_A;
+        }
         if ((b & HidNpadButton_AnyUp) && sel > 0)
             sel--;
         if ((b & HidNpadButton_AnyDown) && sel < consoles.total - 1)
@@ -2741,6 +2832,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                 video_tentou = true;
                 soltar_janela(); // a interface e a GPU usam a mesma janela
                 if (video_tela_iniciar()) {
+                    ui_areas_limpar();
                     t_video = segundos_desde(inicio);
                     LOG("main: video na tela %.1f s apos conectar", t_video - e.t_conectado);
                     ultimo_quadro = -1; // monta a camada de texto já no próximo quadro
@@ -2846,6 +2938,10 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     menu_mudou = true;
                 }
             } else if (menu_aberto && !esperar_soltar) {
+                if ((b & BOTAO_TOQUE) && g_tocado.tipo == UI_AREA_ITEM && g_tocado.indice < MENU_ITENS) {
+                    menu_item = g_tocado.indice;
+                    b = HidNpadButton_A;
+                }
                 if (b & (HidNpadButton_AnyUp)) {
                     menu_item = (menu_item + MENU_ITENS - 1) % MENU_ITENS;
                     menu_mudou = true;
@@ -3641,6 +3737,7 @@ int main(int argc, char *argv[]) {
 
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&g_controle);
+    hidInitializeTouchScreen();
     g_tick_anterior = armGetSystemTick();
 
     // Rede com mais memória que o padrão: todos os sockets do app (HTTPS do curl,

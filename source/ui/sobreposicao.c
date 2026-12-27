@@ -168,8 +168,10 @@ bool sobre_mudou(void) {
            g_aj_ativo != g_aj_desenhado_ativo || (g_aj_ativo && memcmp(&g_aj, &g_aj_desenhado, sizeof g_aj) != 0);
 }
 
-void sobre_renderizar(uint32_t *pixels, int passo) {
+void sobre_renderizar(uint32_t *pixels, int passo, int largura, int altura) {
+    ui_areas_limpar();
 #ifdef __SWITCH__
+    (void)largura, (void)altura; // sempre SOBRE_LARGURA x SOBRE_ALTURA
     // Fonte do console do libnx: 16 u16 por caractere, linha r = bits de fonte[r],
     // coluna x = bit (0x8000 >> x) (ver ConsoleSwRenderer_drawChar)
     const uint16_t *fonte = (const uint16_t *)consoleGetDefault()->font.gfx;
@@ -199,8 +201,8 @@ void sobre_renderizar(uint32_t *pixels, int passo) {
         }
     }
 #else // no PC não há a fonte do console: cada linha com texto vira um aviso centralizado
-    for (int i = 0; i < SOBRE_ALTURA; i++)
-        for (int x = 0; x < SOBRE_LARGURA; x++)
+    for (int i = 0; i < altura; i++)
+        for (int x = 0; x < largura; x++)
             pixels[i * passo + x] = (uint32_t)g_fundo << 24;
     for (int ly = 0; ly < SOBRE_LINHAS; ly++) {
         char linha[SOBRE_COLUNAS + 1];

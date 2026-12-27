@@ -2,6 +2,7 @@
 #include "linux/janela.h"
 #include "linux/controle.h"
 #include "core/log.h"
+#include "input/toque.h"
 #include "media/decodificador.h"
 #include "media/video_tela.h"
 #include "ui/sobreposicao.h"
@@ -19,6 +20,7 @@
 static SDL_Window *g_janela;
 static SDL_Renderer *g_render;
 static SDL_Texture *g_tex_ui, *g_tex_sobre, *g_tex_video;
+static int g_tex_l, g_tex_a;      // tamanho das duas primeiras
 static int g_vid_l, g_vid_a;
 static SDL_Colorspace g_vid_cores;
 static SDL_PixelFormat g_vid_formato;
@@ -34,6 +36,10 @@ static char g_erro_video[160];
 static u64 g_teclas, g_teclas_novas, g_antes;
 static bool g_digitando;
 static char g_texto[41];
+
+static Toque g_toque;
+static float g_roda;               // voltas da roda ainda não usadas
+static double g_mouse_mexeu = -10;
 
 double relogio_s(void) { return armGetSystemTick() / 1e9; }
 
@@ -62,8 +68,36 @@ static bool carregar_fonte(void) {
     return false;
 }
 
-static SDL_Texture *textura_ui(void) {
-    return SDL_CreateTexture(g_render, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, UI_LARGURA, UI_ALTURA);
+// Telas e menus têm o tamanho da janela, para o texto sair nítido e não sobrar
+// faixa preta. Acima de 1440 linhas a placa de vídeo amplia o resto (a CPU desenha).
+// true = o tamanho mudou.
+static bool ajustar_texturas(void) {
+    int l, a;
+    if (!SDL_GetRenderOutputSize(g_render, &l, &a) || l < 1 || a < 1)
+        return false;
+    float f = SDL_min(1.0f, SDL_min(2560.0f / l, 1440.0f / a));
+    l = SDL_max(1, (int)(l * f));
+    a = SDL_max(1, (int)(a * f));
+    if (g_tex_ui && l == g_tex_l && a == g_tex_a)
+        return false;
+    SDL_Texture *ui = SDL_CreateTexture(g_render, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, l, a);
+    SDL_Texture *sobre = SDL_CreateTexture(g_render, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, l, a);
+    if (!ui || !sobre) {
+        LOG("janela: textura das telas %dx%d falhou: %s", l, a, SDL_GetError());
+        SDL_DestroyTexture(ui);
+        SDL_DestroyTexture(sobre);
+        return false;
+    }
+    SDL_DestroyTexture(g_tex_ui);
+    SDL_DestroyTexture(g_tex_sobre);
+    g_tex_ui = ui;
+    g_tex_sobre = sobre;
+    g_tex_l = l;
+    g_tex_a = a;
+    SDL_SetTextureBlendMode(g_tex_ui, SDL_BLENDMODE_NONE);
+    SDL_SetTextureBlendMode(g_tex_sobre, SDL_BLENDMODE_BLEND);
+    ui_definir_saida(l, a);
+    return true;
 }
 
 bool janela_abrir(void) {
@@ -85,14 +119,8 @@ bool janela_abrir(void) {
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         LOG("janela: sem controles: %s", SDL_GetError());
     SDL_SetRenderVSync(g_render, 1);
-    g_tex_ui = textura_ui();
-    g_tex_sobre = textura_ui();
-    if (!g_tex_ui || !g_tex_sobre) {
-        LOG("janela: textura das telas falhou: %s", SDL_GetError());
+    if (!ajustar_texturas())
         return false;
-    }
-    SDL_SetTextureBlendMode(g_tex_ui, SDL_BLENDMODE_NONE);
-    SDL_SetTextureBlendMode(g_tex_sobre, SDL_BLENDMODE_BLEND);
     LOG("janela: SDL %d, video %s, desenho %s", SDL_GetVersion(), SDL_GetCurrentVideoDriver(),
         SDL_GetRendererName(g_render));
     g_t0 = relogio_s();
@@ -203,6 +231,56 @@ static void tratar_tecla(const SDL_KeyboardEvent *k) {
     g_teclas_novas |= b;
 }
 
+// ---------------------------------------------------------------------------
+// Mouse: o botão esquerdo faz o papel do dedo na tela do Switch (input/toque.h)
+// ---------------------------------------------------------------------------
+static void ponto_da_tela(float jx, float jy, int *x, int *y) {
+    int l, a;
+    float px = 0, py = 0;
+    SDL_GetRenderOutputSize(g_render, &l, &a);
+    SDL_RenderCoordinatesFromWindow(g_render, jx, jy, &px, &py);
+    ui_ponto(px * g_tex_l / SDL_max(l, 1), py * g_tex_a / SDL_max(a, 1), x, y);
+}
+
+static void cursor_mao(bool mao) {
+    static SDL_Cursor *cursores[2];
+    static int atual;
+    if (mao == atual)
+        return;
+    if (!cursores[mao])
+        cursores[mao] = SDL_CreateSystemCursor(mao ? SDL_SYSTEM_CURSOR_POINTER : SDL_SYSTEM_CURSOR_DEFAULT);
+    if (cursores[mao])
+        SDL_SetCursor(cursores[mao]);
+    atual = mao;
+}
+
+static void tratar_mouse(const SDL_Event *ev) {
+    int x, y, i;
+    g_mouse_mexeu = relogio_s();
+    if (ev->type == SDL_EVENT_MOUSE_WHEEL) {
+        g_roda += ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev->wheel.y : ev->wheel.y;
+        return;
+    }
+    if (ev->type == SDL_EVENT_MOUSE_MOTION) {
+        ponto_da_tela(ev->motion.x, ev->motion.y, &x, &y);
+        cursor_mao(ui_area(x, y, &i) != UI_AREA_NADA);
+        if (g_toque.encostado)
+            toque_atualizar(&g_toque, true, x, y);
+        return;
+    }
+    if (ev->button.button == SDL_BUTTON_LEFT) {
+        ponto_da_tela(ev->button.x, ev->button.y, &x, &y);
+        toque_atualizar(&g_toque, ev->button.down, x, y);
+    } else if (ev->button.button == SDL_BUTTON_RIGHT && ev->button.down) { // voltar, como o Esc
+        if (g_modo == M_VIDEO)
+            g_menu = true;
+        else
+            g_teclas_novas |= HidNpadButton_B;
+    }
+}
+
+Toque *janela_toque(void) { return &g_toque; }
+
 static bool foco(void) { return !g_fechada && SDL_GetKeyboardFocus() == g_janela; }
 
 // Lê tudo o que chegou. Chamada a cada 1 ms durante o jogo.
@@ -224,6 +302,12 @@ static void bombear(void) {
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP:
                 tratar_tecla(&ev.key);
+                break;
+            case SDL_EVENT_MOUSE_MOTION:
+            case SDL_EVENT_MOUSE_WHEEL:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+                tratar_mouse(&ev);
                 break;
             case SDL_EVENT_TEXT_INPUT:
                 if (g_digitando && strlen(g_texto) + strlen(ev.text.text) < sizeof g_texto)
@@ -255,6 +339,10 @@ static void bombear(void) {
 void padUpdate(PadState *pad) {
     bombear();
     pad->segurados = g_teclas | controle_botoes();
+    if (g_roda >= 1 || g_roda <= -1) { // uma linha por vez
+        g_teclas_novas |= g_roda > 0 ? HidNpadButton_AnyUp : HidNpadButton_AnyDown;
+        g_roda += g_roda > 0 ? -1 : 1;
+    }
     pad->apertados = g_teclas_novas;
     g_teclas_novas = 0;
 }
@@ -327,6 +415,7 @@ void ui_desenhar(void) {
     g_desenhou = relogio_s();
     if (g_fechada)
         return;
+    ajustar_texturas();
     void *px;
     int passo;
     if (SDL_LockTexture(g_tex_ui, NULL, &px, &passo)) {
@@ -334,7 +423,7 @@ void ui_desenhar(void) {
         SDL_UnlockTexture(g_tex_ui);
     }
     limpar();
-    desenhar_ajustado(g_tex_ui, UI_LARGURA, UI_ALTURA);
+    SDL_RenderTexture(g_render, g_tex_ui, NULL, NULL);
     SDL_RenderPresent(g_render);
 }
 
@@ -454,12 +543,16 @@ long long video_tela_desenhar(AVFrame *q) {
     }
     if (g_fechada)
         return pts;
-    if (sobre_mudou()) {
+    if (relogio_s() - g_mouse_mexeu < 2) // no jogo o cursor só aparece enquanto o mouse mexe
+        SDL_ShowCursor();
+    else
+        SDL_HideCursor();
+    if (ajustar_texturas() | sobre_mudou()) {
         void *px;
         int passo;
         g_sobre_visivel = sobre_visivel();
         if (SDL_LockTexture(g_tex_sobre, NULL, &px, &passo)) {
-            sobre_renderizar(px, passo / 4);
+            sobre_renderizar(px, passo / 4, g_tex_l, g_tex_a);
             SDL_UnlockTexture(g_tex_sobre);
         }
         g_redesenhar = true;
@@ -468,15 +561,11 @@ long long video_tela_desenhar(AVFrame *q) {
         return -1;
     g_redesenhar = false;
     g_desenhou = relogio_s();
-    if (SDL_GetWindowFlags(g_janela) & SDL_WINDOW_FULLSCREEN)
-        SDL_HideCursor();
-    else
-        SDL_ShowCursor();
     limpar();
     if (g_tem_imagem)
         desenhar_ajustado(g_tex_video, g_vid_l, g_vid_a);
     if (g_sobre_visivel)
-        desenhar_ajustado(g_tex_sobre, UI_LARGURA, UI_ALTURA);
+        SDL_RenderTexture(g_render, g_tex_sobre, NULL, NULL);
     SDL_RenderPresent(g_render);
     if (chegou > 0)
         anotar_atraso(chegou);

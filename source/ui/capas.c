@@ -18,7 +18,7 @@
 #define SLOTS     64    // capas na memória (~115 KB cada)
 #define THREADS   2
 #else
-#define SLOTS     160
+#define SLOTS     160   // ~460 KB cada
 #define THREADS   12
 #endif
 #define VALIDADE  30    // quadros sem ser pedida: deixa de buscar
@@ -77,14 +77,18 @@ static void gravar(const char *caminho, const char *dados, size_t tam) {
 // SD ou rede -> RGBA. NULL = não deu.
 static uint32_t *carregar(const char *id, const char *url) {
     char caminho[128];
+#ifdef __SWITCH__
     snprintf(caminho, sizeof caminho, "%s/%s.jpg", NX_PASTA_CAPAS, id);
+#else // com o dobro do detalhe (v0.18.0): as guardadas antes não servem
+    snprintf(caminho, sizeof caminho, "%s/%s-2x.jpg", NX_PASTA_CAPAS, id);
+#endif
     size_t tam = 0;
     char *dados = ler(caminho, &tam);
     bool do_sd = dados != NULL;
     if (!dados && url[0]) {
         // O servidor de imagens da loja redimensiona: pede já no tamanho da tela
         char u[256];
-        snprintf(u, sizeof u, "%s?w=%d&h=%d&format=jpg&q=85", url, UI_CAPA_L, UI_CAPA_A);
+        snprintf(u, sizeof u, "%s?w=%d&h=%d&format=jpg&q=85", url, UI_CAPA_PX_L, UI_CAPA_PX_A);
         HttpResposta r;
         if (http_requisicao(HTTP_GET, u, NULL, NULL, &r) && r.status == 200 && r.corpo && r.tamanho) {
             dados = malloc(r.tamanho);
@@ -97,9 +101,14 @@ static uint32_t *carregar(const char *id, const char *url) {
         }
         http_resposta_liberar(&r);
     }
-    uint32_t *px = dados ? ui_decodificar_capa((const uint8_t *)dados, tam, UI_CAPA_L, UI_CAPA_A) : NULL;
-    if (px && !do_sd)
+    uint32_t *px = dados ? ui_decodificar_capa((const uint8_t *)dados, tam, UI_CAPA_PX_L, UI_CAPA_PX_A) : NULL;
+    if (px && !do_sd) {
         gravar(caminho, dados, tam); // só guarda o que decodificou
+#ifndef __SWITCH__
+        snprintf(caminho, sizeof caminho, "%s/%s.jpg", NX_PASTA_CAPAS, id);
+        remove(caminho); // a pequena, de antes da v0.18.0
+#endif
+    }
     free(dados);
     pthread_mutex_lock(&g_trava);
     if (!px)

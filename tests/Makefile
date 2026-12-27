@@ -34,7 +34,11 @@ test_ajustes: test_ajustes.c ../source/core/ajustes.c ../source/core/ajustes.h
 test_catalogo: test_catalogo.c ../source/api/xnuvem.c ../source/api/xnuvem_parse.c ../source/api/config.h
 	$(CC) $(CFLAGS) -o $@ test_catalogo.c ../source/api/xnuvem_parse.c ../third_party/cjson/cJSON.c -pthread
 
-run: test_catalogo test_parse test_input test_montador test_vibracao test_ajustes test_jitter
+test_toque: test_toque.c ../source/input/toque.c ../source/input/toque.h
+	$(CC) $(CFLAGS) -o $@ test_toque.c ../source/input/toque.c
+
+run: test_toque test_catalogo test_parse test_input test_montador test_vibracao test_ajustes test_jitter
+	./test_toque
 	./test_catalogo
 	./test_parse
 	./test_input
@@ -44,4 +48,4 @@ run: test_catalogo test_parse test_input test_montador test_vibracao test_ajuste
 	./test_jitter
 
 clean:
-	rm -f test_catalogo test_parse test_input test_montador test_vibracao test_ajustes test_jitter teste_token.json teste_token.json.tmp
+	rm -f test_toque test_catalogo test_parse test_input test_montador test_vibracao test_ajustes test_jitter teste_token.json teste_token.json.tmp

@@ -6,6 +6,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include "input/toque.h"
 
 // Argumentos, pasta de dados, log e janela. false = sair com *saida.
 bool linux_iniciar(int argc, char *argv[], int *saida);
@@ -21,7 +22,8 @@ double janela_suspenso_s(void);
 // Jogo: espera um quadro novo (true) ou, sem ele, até `ate` (segundos do relógio
 // monotônico). Volta antes se um botão mudar, mas não antes de `minimo`.
 bool janela_esperar_quadro(double minimo, double ate);
-bool janela_pediu_menu(void);     // Esc durante o jogo (uma vez por toque)
+Toque *janela_toque(void);        // mouse, como se fosse o dedo na tela
+bool janela_pediu_menu(void);     // Esc ou botão direito durante o jogo (uma vez por toque)
 bool janela_pediu_estatisticas(void); // F3 durante o jogo
 
 // Texto pelo teclado (busca): enquanto ligado, as letras não valem como botões

@@ -99,6 +99,42 @@ static SDL_Window *g_janela;
 SDL_Window *__wrap_SDL_GetKeyboardFocus(void) { return g_foco ? g_janela : NULL; }
 bool __wrap_SDL_OpenURL(const char *u) { return strstr(u, "otc=TESTE123") != NULL; }
 
+// Tempo de desenho das telas (a CPU desenha no tamanho da janela)
+static atomic_int g_desenho_us;
+void __real_ui_renderizar(uint32_t *, int, double);
+void __wrap_ui_renderizar(uint32_t *px, int passo, double t) {
+    double ini = agora();
+    __real_ui_renderizar(px, passo, t);
+    g_desenho_us = (int)((agora() - ini) * 1e6);
+}
+
+// Mouse: procura na tela a área pedida e devolve o meio dela, em pontos da janela
+static atomic_int g_procurar = -1, g_procurar_indice, g_largura_janela, g_altura_janela;
+static float g_achou_x, g_achou_y;
+static atomic_bool g_achou, g_faixa_preta;
+static void procurar(SDL_Renderer *r) {
+    int l, a, l0 = 1 << 30, l1 = -1, a0 = 1 << 30, a1 = -1;
+    SDL_GetWindowSize(g_janela, &l, &a);
+    g_largura_janela = l;
+    g_altura_janela = a;
+    if (g_procurar < 0)
+        return;
+    for (int y = 0; y < a; y += 4)
+        for (int x = 0; x < l; x += 4) {
+            int tx, ty, i;
+            ui_ponto((float)x, (float)y, &tx, &ty);
+            if ((int)ui_area(tx, ty, &i) == g_procurar && i == g_procurar_indice) {
+                l0 = SDL_min(l0, x); l1 = SDL_max(l1, x);
+                a0 = SDL_min(a0, y); a1 = SDL_max(a1, y);
+            }
+        }
+    (void)r;
+    g_achou = l1 >= 0;
+    g_achou_x = (l0 + l1) / 2.0f;
+    g_achou_y = (a0 + a1) / 2.0f;
+    g_procurar = -1;
+}
+
 // Foto do que vai para a tela, tirada na thread que desenha
 static atomic_bool g_foto;
 static char g_foto_nome[64];
@@ -107,6 +143,7 @@ static atomic_int g_cores;
 bool __real_SDL_RenderPresent(SDL_Renderer *);
 bool __wrap_SDL_RenderPresent(SDL_Renderer *r) {
     g_janela = SDL_GetRenderWindow(r);
+    procurar(r);
     if (g_foto) {
         SDL_Surface *s = SDL_RenderReadPixels(r, NULL);
         int min = 255, max = 0;
@@ -117,6 +154,13 @@ bool __wrap_SDL_RenderPresent(SDL_Renderer *r) {
             if (G > max) max = G;
         }
         g_cores = max - min;
+        g_faixa_preta = false;
+        for (int i = 0; s && i < 4; i++) { // meio de cada borda
+            Uint8 R, G, B, A;
+            SDL_ReadSurfacePixel(s, i == 0 ? 1 : i == 1 ? s->w - 2 : s->w / 2, i < 2 ? s->h / 2 : i == 2 ? 1 : s->h - 2,
+                                 &R, &G, &B, &A);
+            g_faixa_preta = g_faixa_preta || G < 8;
+        }
         if (s && g_pasta) {
             char c[512];
             snprintf(c, sizeof c, "%s/%s.bmp", g_pasta, g_foto_nome);
@@ -356,6 +400,47 @@ static void digitar(const char *t) {
     SDL_PushEvent(&e);
     usleep(60000);
 }
+static void mouse(SDL_EventType tipo, int b, float x, float y) {
+    SDL_Event e = {.type = tipo};
+    if (tipo == SDL_EVENT_MOUSE_MOTION) {
+        e.motion.x = x, e.motion.y = y;
+    } else {
+        e.button.button = (Uint8)b, e.button.down = tipo == SDL_EVENT_MOUSE_BUTTON_DOWN;
+        e.button.x = x, e.button.y = y;
+    }
+    SDL_PushEvent(&e);
+    usleep(40000);
+}
+static void clicar_em(int b, float x, float y) {
+    mouse(SDL_EVENT_MOUSE_MOTION, 0, x, y);
+    mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, b, x, y);
+    mouse(SDL_EVENT_MOUSE_BUTTON_UP, b, x, y);
+    usleep(60000);
+}
+static bool achar(UiArea tipo, int indice) {
+    g_achou = false;
+    g_procurar_indice = indice;
+    g_procurar = tipo;
+    return ESPERAR(g_procurar < 0, 2) && g_achou;
+}
+static bool clicar(UiArea tipo, int indice) {
+    usleep(80000); // a tela nova já foi desenhada
+    if (!achar(tipo, indice)) return false;
+    clicar_em(SDL_BUTTON_LEFT, g_achou_x, g_achou_y);
+    return true;
+}
+static void roda(float y) {
+    SDL_Event e = {.wheel = {.type = SDL_EVENT_MOUSE_WHEEL, .y = y}};
+    SDL_PushEvent(&e);
+    usleep(60000);
+}
+static void redimensionar_ja(void *t) { SDL_SetWindowSize(g_janela, ((int *)t)[0], ((int *)t)[1]); }
+static void redimensionar(int l, int a) {
+    int t[2] = {l, a};
+    SDL_RunOnMainThread(redimensionar_ja, t, true);
+    ESPERAR(g_largura_janela == l && g_altura_janela == a, 2);
+    usleep(150000);
+}
 static SDL_Joystick *g_pad;
 static void botao(int b, bool apertado) { SDL_SetJoystickVirtualButton(g_pad, b, apertado); }
 static void toque(int b) { botao(b, true); usleep(60000); botao(b, false); usleep(80000); }
@@ -503,6 +588,80 @@ static void *roteiro(void *u) {
     conferir(ESPERAR(na_tela("nuvem", NULL), 10), "da nuvem volta para a grade");
     tecla(SDLK_Q);
     conferir(ESPERAR(na_tela("lista", NULL), 5), "consoles de novo");
+
+    // Janela em outras medidas: sem faixa preta, em tempo de 60 quadros/s
+    static const int medidas[][2] = {{1920, 1010}, {900, 900}, {640, 360}, {3840, 2160}, {1920, 1010}};
+    for (size_t i = 0; i < sizeof medidas / sizeof *medidas; i++) {
+        char n[64];
+        redimensionar(medidas[i][0], medidas[i][1]);
+        snprintf(n, sizeof n, "20-janela-%dx%d", medidas[i][0], medidas[i][1]);
+        bool ok = foto(n) > 60 && !g_faixa_preta;
+        printf("       %s: tela desenhada em %.1f ms\n", n, g_desenho_us / 1000.0);
+        conferir(ok, n);
+    }
+
+    // Tudo pelo mouse, com a janela maximizada
+    conferir(clicar(UI_AREA_ABA, 3) && ESPERAR(na_tela("perfil", NULL), 3), "mouse: aba Perfil");
+    foto("21-perfil");
+    conferir(clicar(UI_AREA_BOTAO, 'L') && ESPERAR(na_tela("ajustes", NULL), 3), "mouse: botao de aba");
+    conferir(clicar(UI_AREA_ITEM, 1) && ESPERAR(na_tela("ajustes", "Bot"), 2), "mouse: escolhe a configuracao");
+    clicar(UI_AREA_ITEM, 0);
+    conferir(ESPERAR(na_tela("ajustes", "Vibra"), 2), "mouse: outra configuracao");
+    char antes_v[sizeof g_texto], depois[sizeof g_texto];
+    snprintf(antes_v, sizeof antes_v, "%s", g_texto);
+    clicar(UI_AREA_MAIS, 0);
+    usleep(100000);
+    snprintf(depois, sizeof depois, "%s", g_texto);
+    conferir(strcmp(antes_v, depois) != 0, "mouse: seta muda o valor");
+    clicar(UI_AREA_MENOS, 0);
+    conferir(ESPERAR(!strcmp(antes_v, g_texto), 2), "mouse: a outra seta volta");
+    foto("22-ajustes");
+    conferir(clicar(UI_AREA_ABA, 1) && ESPERAR(na_tela("nuvem", NULL), 5), "mouse: aba Nuvem");
+    if (clicar(UI_AREA_BOTAO, 'B')) usleep(200000); // limpa a busca de antes
+    foto("23-nuvem");
+    conferir(clicar(UI_AREA_CARTAO, 100000 + 1) && ESPERAR(na_tela("nuvem", NULL), 1), "mouse: 1o clique so escolhe o jogo");
+    snprintf(antes_v, sizeof antes_v, "%s", g_texto);
+    roda(-1);
+    conferir(ESPERAR(strcmp(antes_v, g_texto) != 0, 2), "mouse: a roda desce a lista");
+    roda(1);
+    conferir(ESPERAR(!strcmp(antes_v, g_texto), 2), "mouse: e sobe");
+    // Arrastar, como o dedo no Switch
+    usleep(300000);
+    achar(UI_AREA_CARTAO, 100000 + 1);
+    float ax = g_achou_x, ay = g_achou_y;
+    mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_LEFT, ax, ay);
+    for (int i = 1; i <= 8; i++) mouse(SDL_EVENT_MOUSE_MOTION, 0, ax, ay - i * 22);
+    mouse(SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT, ax, ay - 176);
+    conferir(ESPERAR(na_tela("nuvem", NULL) && strcmp(antes_v, g_texto), 2), "arrastar rola a grade e nao abre o jogo");
+    conferir(clicar(UI_AREA_BOTAO, 'Y') && ESPERAR(na_tela("mensagem", "Digite"), 2), "mouse: Buscar no rodape");
+    clicar_em(SDL_BUTTON_RIGHT, 30, 500);
+    conferir(ESPERAR(na_tela("nuvem", NULL), 2), "mouse: botao direito volta");
+    clicar_em(SDL_BUTTON_LEFT, 5, 500);
+    usleep(150000);
+    conferir(na_tela("nuvem", NULL), "mouse: clicar no vazio nao faz nada");
+    conferir(clicar(UI_AREA_ABA, 0) && ESPERAR(na_tela("lista", NULL), 5), "mouse: aba Consoles");
+    conferir(clicar(UI_AREA_ITEM, 0) && ESPERAR(na_tela("video", NULL), 15), "mouse: clique no console abre o jogo");
+    usleep(700000);
+    g_botoes_vistos = 0;
+    clicar_em(SDL_BUTTON_LEFT, 960, 500);
+    clicar_em(SDL_BUTTON_LEFT, 1800, 970);
+    usleep(150000);
+    conferir(g_botoes_vistos == 0 && na_tela("video", NULL) && !g_menu_aberto, "mouse: clicar no jogo nao faz nada");
+    clicar_em(SDL_BUTTON_RIGHT, 960, 500);
+    conferir(ESPERAR(g_menu_aberto, 2), "mouse: botao direito abre o menu do jogo");
+    usleep(300000);
+    foto("24-menu");
+    conferir(clicar(UI_AREA_ITEM, 3) && ESPERAR(g_aj_jogo, 2), "mouse: configuracoes no jogo");
+    usleep(300000);
+    foto("25-ajustes-jogo");
+    conferir(clicar(UI_AREA_BOTAO, 'B') && ESPERAR(!g_aj_jogo && g_menu_aberto, 2), "mouse: volta ao menu");
+    usleep(300000);
+    conferir(clicar(UI_AREA_BOTAO, 'B') && ESPERAR(!g_menu_aberto, 2), "mouse: fecha o menu");
+    conferir(g_botoes_vistos == 0, "mouse: nada disso chegou ao Xbox");
+    clicar_em(SDL_BUTTON_RIGHT, 960, 500);
+    usleep(300000);
+    conferir(clicar(UI_AREA_ITEM, 4) && ESPERAR(na_tela("lista", NULL), 10), "mouse: desconectar");
+    redimensionar(1280, 720);
 
     // Fechar a janela no meio do jogo encerra a sessão no Xbox
     tecla(SDLK_RETURN);

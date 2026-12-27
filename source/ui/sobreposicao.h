@@ -37,4 +37,4 @@ bool sobre_visivel(void);
 // O conteúdo mudou desde a última renderização?
 bool sobre_mudou(void);
 // Desenha o conteúdo em pixels RGBA (0xAABBGGRR), `passo` em pixels por linha.
-void sobre_renderizar(uint32_t *pixels, int passo);
+void sobre_renderizar(uint32_t *pixels, int passo, int largura, int altura);
