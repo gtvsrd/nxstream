@@ -39,6 +39,36 @@ jobs:
         if: steps.mudou.outputs.rodar == 'sim' || github.event_name == 'workflow_dispatch'
         run: sh tests/limpeza/rodar.sh
 
+  linux:
+    name: Linux (compilar e testar)
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel # SDL3 e FFmpeg atuais, como no CachyOS
+
+    steps:
+      - name: Instalar o que o build usa
+        run: pacman -Syu --noconfirm --needed git python sdl3 ffmpeg curl openssl opus noto-fonts
+
+      - name: Baixar o código
+        uses: actions/checkout@v5
+
+      - name: Restaurar a libdatachannel do cache
+        id: cache-ldc
+        uses: actions/cache@v4
+        with:
+          path: deps/linux
+          key: deps-linux-${{ hashFiles('scripts/compilar-deps.sh', 'scripts/compilar-deps-linux.sh', 'compat/patches/**') }}
+
+      - name: Compilar a libdatachannel (sem cache)
+        if: steps.cache-ldc.outputs.cache-hit != 'true'
+        run: sh scripts/compilar-deps-linux.sh
+
+      - name: Compilar
+        run: make -f Makefile.linux -j$(nproc)
+
+      # Um de cada vez: os testes medem ritmo e a máquina do GitHub é pequena
+      - name: Testar
+        run: make -f Makefile.linux testar
+
   build:
     name: Compilar .nro
     runs-on: ubuntu-latest

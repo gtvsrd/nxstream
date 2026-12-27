@@ -9,6 +9,9 @@
 void ajustes_padrao(Ajustes *a) {
     memset(a, 0, sizeof *a);
     a->vibracao = VIB_FORTE; // o que a v0.15 já fazia (e o usuário aprovou)
+#ifdef NX_LINUX
+    a->tv_1080p = true;
+#endif
 }
 
 static int inteiro(const cJSON *raiz, const char *nome, int padrao, int max) {
@@ -34,6 +37,10 @@ void ajustes_de_json(const char *json, Ajustes *a) {
     a->botoes_por_nome = booleano(raiz, "botoes_por_nome", a->botoes_por_nome);
     a->zona_morta = inteiro(raiz, "zona_morta", a->zona_morta, ZONA_NIVEIS - 1);
     a->tv_1080p = booleano(raiz, "tv_1080p", a->tv_1080p);
+#ifndef __SWITCH__
+    a->decodificador = inteiro(raiz, "decodificador", a->decodificador, DEC_OPCOES - 1);
+    a->tela_cheia = booleano(raiz, "tela_cheia", a->tela_cheia);
+#endif
     cJSON_Delete(raiz);
 }
 
@@ -43,6 +50,10 @@ char *ajustes_para_json(const Ajustes *a) {
     cJSON_AddBoolToObject(raiz, "botoes_por_nome", a->botoes_por_nome);
     cJSON_AddNumberToObject(raiz, "zona_morta", a->zona_morta);
     cJSON_AddBoolToObject(raiz, "tv_1080p", a->tv_1080p);
+#ifndef __SWITCH__
+    cJSON_AddNumberToObject(raiz, "decodificador", a->decodificador);
+    cJSON_AddBoolToObject(raiz, "tela_cheia", a->tela_cheia);
+#endif
     char *json = cJSON_Print(raiz);
     cJSON_Delete(raiz);
     return json;
@@ -65,6 +76,15 @@ const char *ajustes_texto_vibracao(int nivel) {
 const char *ajustes_texto_zona(int nivel) {
     static const char *t[ZONA_NIVEIS] = {"Desligada", "5%", "10%", "15%", "20%"};
     return nivel >= 0 && nivel < ZONA_NIVEIS ? t[nivel] : "?";
+}
+
+const char *ajustes_texto_decodificador(int opcao) {
+    static const char *t[DEC_OPCOES] = {"Automática", "Placa de vídeo", "Processador"};
+    return opcao >= 0 && opcao < DEC_OPCOES ? t[opcao] : "?";
+}
+
+bool ajustes_usar_placa(const Ajustes *a, int threads_do_pc) {
+    return a->decodificador == DEC_PLACA || (a->decodificador != DEC_PROCESSADOR && threads_do_pc < 8);
 }
 
 void ajustes_aplicar_zona(int16_t *x, int16_t *y, int pct) {

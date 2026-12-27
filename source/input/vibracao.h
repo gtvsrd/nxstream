@@ -58,7 +58,7 @@ unsigned long vibracao_recebidos(void);
 // e só a primeira conexão mostrava os primeiros relatórios no log)
 void vibracao_zerar_contagem(void);
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(NX_LINUX)
 #include <switch.h>
 // A cada quadro, da thread principal. permitido = falso (menu aberto, HOME,
 // sem jogo na tela) para os motores na hora.

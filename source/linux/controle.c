@@ -1,5 +1,6 @@
 // NXStream (Linux) - controle e vibração com SDL3 (ver controle.h)
 #include "linux/controle.h"
+#include "core/ajustes.h"
 #include "core/log.h"
 #include "input/vibracao.h"
 
@@ -7,7 +8,6 @@
 #include <errno.h>
 #include <linux/input.h>
 #include <pthread.h>
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +15,6 @@
 #include <unistd.h>
 #include <switch.h>
 
-#define SAIDA_S          1.5   // View + Menu por este tempo = desconectar
 #define VIB_DURACAO_MS   500   // se o app travar, o motor para sozinho
 #define VIB_RENOVAR_S    0.2
 
@@ -24,14 +23,19 @@ static bool g_vib_gatilhos;
 static int g_fd = -1;              // o /dev/input/eventN aberto pela SDL (dela: não fechar)
 static bool g_reservado;
 
-static pthread_mutex_t g_trava = PTHREAD_MUTEX_INITIALIZER;
 static EstadoControle g_estado;
 static uint16_t g_apertados;       // desde a última leitura: um toque rápido não se perde
-static bool g_mudou;
-static atomic_bool g_saida;
+static bool g_mudou, g_foco;
+static double g_leitura = -1;      // último controle_ler()
+static bool g_esperar_soltar;
 
-static bool g_estava_no_jogo, g_esperar_soltar;
-static double g_combo_desde = -1;
+static bool g_por_nome;
+static int g_zona_pct;
+
+void controle_definir(bool botoes_por_nome, int zona_morta_pct) {
+    g_por_nome = botoes_por_nome;
+    g_zona_pct = zona_morta_pct;
+}
 
 static double agora_s(void) { return armGetSystemTick() / 1e9; }
 
@@ -124,6 +128,20 @@ static void ler_sdl(EstadoControle *s) {
     for (size_t i = 0; i < sizeof MAPA / sizeof *MAPA; i++)
         if (SDL_GetGamepadButton(g_pad, MAPA[i].sdl))
             s->botoes |= MAPA[i].xbox;
+    if (g_por_nome) { // controles da Nintendo: o A deles, à direita, vira o A do Xbox
+        s->botoes &= (uint16_t)~(XB_A | XB_B | XB_X | XB_Y);
+        for (int i = 0; i < 4; i++) {
+            if (!SDL_GetGamepadButton(g_pad, MAPA[i].sdl))
+                continue;
+            switch (SDL_GetGamepadButtonLabel(g_pad, MAPA[i].sdl)) {
+                case SDL_GAMEPAD_BUTTON_LABEL_A: s->botoes |= XB_A; break;
+                case SDL_GAMEPAD_BUTTON_LABEL_B: s->botoes |= XB_B; break;
+                case SDL_GAMEPAD_BUTTON_LABEL_X: s->botoes |= XB_X; break;
+                case SDL_GAMEPAD_BUTTON_LABEL_Y: s->botoes |= XB_Y; break;
+                default:                         s->botoes |= MAPA[i].xbox; break; // PlayStation: posição
+            }
+        }
+    }
     s->lx = eixo(SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTX));
     s->rx = eixo(SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHTX));
     // Na SDL, y positivo é para baixo; no pacote do Xbox, para cima
@@ -133,6 +151,8 @@ static void ler_sdl(EstadoControle *s) {
     int rt = SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
     s->lt = (uint16_t)(lt <= 0 ? 0 : lt * 65535 / 32767);
     s->rt = (uint16_t)(rt <= 0 ? 0 : rt * 65535 / 32767);
+    ajustes_aplicar_zona(&s->lx, &s->ly, g_zona_pct);
+    ajustes_aplicar_zona(&s->rx, &s->ry, g_zona_pct);
 }
 
 static bool em_repouso(const EstadoControle *s) {
@@ -164,57 +184,61 @@ void controle_reservar(bool sim) {
 
 bool controle_reservado(void) { return g_reservado; }
 
-static void atualizar_vibracao(bool permitido);
-
-void controle_quadro(bool no_jogo) {
+void controle_atualizar(bool foco) {
     EstadoControle s;
     ler_sdl(&s);
-    if (no_jogo && !g_estava_no_jogo)
-        g_esperar_soltar = true; // o A que escolheu o console não pode valer no jogo
-    g_estava_no_jogo = no_jogo;
-    if (!s.botoes)
-        g_esperar_soltar = false;
-
-    const uint16_t combo = XB_VIEW | XB_MENU;
-    if (no_jogo && !g_esperar_soltar && (s.botoes & combo) == combo) {
-        s.botoes &= (uint16_t)~combo; // o gesto é do app: não chega ao jogo
-        if (g_combo_desde < 0)
-            g_combo_desde = agora_s();
-        if (agora_s() - g_combo_desde >= SAIDA_S) {
-            atomic_store(&g_saida, true);
-            g_esperar_soltar = true;
-        }
-    } else {
-        g_combo_desde = -1;
-    }
-    if (!no_jogo || g_esperar_soltar)
+    if (!foco)
         memset(&s, 0, sizeof s);
-
-    pthread_mutex_lock(&g_trava);
+    else if (!g_foco && s.botoes)
+        g_esperar_soltar = true; // apertado antes de a janela ganhar o foco
+    g_foco = foco;
     g_mudou |= memcmp(&s, &g_estado, sizeof s) != 0;
     g_estado = s;
-    g_apertados = no_jogo ? g_apertados | s.botoes : 0;
-    pthread_mutex_unlock(&g_trava);
-    atualizar_vibracao(no_jogo);
+    g_apertados |= s.botoes;
 }
 
-void controle_ler(EstadoControle *saida) {
-    pthread_mutex_lock(&g_trava);
+u64 controle_botoes(void) {
+    static const struct { uint16_t xbox; u64 tela; } MAPA[] = {
+        {XB_A, HidNpadButton_A}, {XB_B, HidNpadButton_B}, {XB_X, HidNpadButton_X}, {XB_Y, HidNpadButton_Y},
+        {XB_LB, HidNpadButton_L}, {XB_RB, HidNpadButton_R}, {XB_MENU, HidNpadButton_Plus}, {XB_VIEW, HidNpadButton_Minus},
+        {XB_CIMA, HidNpadButton_AnyUp}, {XB_BAIXO, HidNpadButton_AnyDown},
+        {XB_ESQUERDA, HidNpadButton_AnyLeft}, {XB_DIREITA, HidNpadButton_AnyRight},
+    };
+    u64 b = 0;
+    for (size_t i = 0; i < sizeof MAPA / sizeof *MAPA; i++)
+        if (g_estado.botoes & MAPA[i].xbox)
+            b |= MAPA[i].tela;
+    const int meio = 16384;
+    if (g_estado.ly > meio) b |= HidNpadButton_AnyUp;
+    if (g_estado.ly < -meio) b |= HidNpadButton_AnyDown;
+    if (g_estado.lx < -meio) b |= HidNpadButton_AnyLeft;
+    if (g_estado.lx > meio) b |= HidNpadButton_AnyRight;
+    return b;
+}
+
+// Só é chamada com o jogo valendo (sem menu). Se ficou um tempo sem ser, o botão que
+// ainda está apertado foi para uma tela ou para o menu: não vale no jogo até soltar.
+void controle_ler(PadState *pad, EstadoControle *saida) {
+    (void)pad;
+    if (g_leitura < 0 || agora_s() - g_leitura > 0.1) {
+        g_esperar_soltar = g_estado.botoes != 0;
+        g_apertados = 0;
+    }
+    g_leitura = agora_s();
     *saida = g_estado;
     saida->botoes |= g_apertados;
     g_apertados = 0;
     g_mudou = false;
-    pthread_mutex_unlock(&g_trava);
+    const uint16_t combo = XB_VIEW | XB_MENU;
+    if ((saida->botoes & combo) == combo)
+        saida->botoes &= (uint16_t)~combo; // os dois juntos abrem o menu do app: não chegam ao jogo
+    if (!g_foco || g_esperar_soltar)
+        memset(saida, 0, sizeof *saida);
+    if (!g_estado.botoes) // só depois de zerar: g_apertados ainda traz o botão que acabou de ser solto
+        g_esperar_soltar = false;
 }
 
-bool controle_mudou(void) {
-    pthread_mutex_lock(&g_trava);
-    bool m = g_mudou;
-    pthread_mutex_unlock(&g_trava);
-    return m;
-}
-
-bool controle_pediu_saida(void) { return atomic_exchange(&g_saida, false); }
+bool controle_mudou(void) { return g_mudou; }
 
 void controle_encerrar(void) {
     if (!g_pad)
@@ -238,7 +262,9 @@ static float g_vib_escala = 1.0f;
 static uint16_t g_vib_enviado[4];  // grave, agudo, gatilho esquerdo, gatilho direito
 static double g_vib_t_envio;
 
-static void atualizar_vibracao(bool permitido) {
+void vibracao_atualizar(PadState *pad, bool permitido) {
+    (void)pad;
+    permitido = permitido && g_foco;
     uint16_t m[4] = {0};
     pthread_mutex_lock(&g_vib_trava);
     VibracaoNivel nv; // aqui só para saber se o motor está ligado neste instante
@@ -287,10 +313,11 @@ void vibracao_definir_escala(float escala) {
     pthread_mutex_unlock(&g_vib_trava);
 }
 
-void vibracao_parar(void) { // o próximo controle_quadro() desliga os motores
+void vibracao_parar(void) {
     pthread_mutex_lock(&g_vib_trava);
     g_vib_tem = false;
     pthread_mutex_unlock(&g_vib_trava);
+    vibracao_atualizar(NULL, false); // já para os motores
 }
 
 unsigned long vibracao_recebidos(void) {

@@ -41,6 +41,19 @@
 #include "cJSON.h"
 #include "net/rtc_comum.h"
 #include "net/rtc_diag.h"
+#ifndef __SWITCH__
+#include <unistd.h>
+#include "linux/controle.h"
+#include "linux/janela.h"
+#endif
+
+#ifdef __SWITCH__
+#define APARELHO "Switch"
+#define A_REDE   "o Wi-Fi do Switch"
+#else
+#define APARELHO "PC"
+#define A_REDE   "a rede do PC"
+#endif
 
 #define COR_TITULO  "\x1b[36;1m"
 #define COR_DESTAQ  "\x1b[33;1m"
@@ -79,6 +92,7 @@ static AuthConta *g_conta = NULL;        // conta, para renovar o acesso durante
 // ---------------------------------------------------------------------------
 // Sistema: eventos do applet e detector de congelamento
 // ---------------------------------------------------------------------------
+#ifdef __SWITCH__
 static void ao_evento_do_sistema(AppletHookType tipo, void *param) {
     (void)param;
     switch (tipo) {
@@ -105,6 +119,7 @@ static void ao_evento_do_sistema(AppletHookType tipo, void *param) {
             break;
     }
 }
+#endif
 
 // Ao fim de cada chamada HTTP: o tempo esperando a rede não é suspensão
 static void ao_terminar_http(void) {
@@ -361,7 +376,11 @@ static void aba_ignorar(void) {
 // Vibração, botões e zona morta valem na hora; a qualidade na TV, a partir da
 // próxima sessão.
 // ---------------------------------------------------------------------------
+#ifdef __SWITCH__
 enum { AJ_VIBRACAO, AJ_BOTOES, AJ_ZONA, AJ_TV, AJ_ITENS };
+#else
+enum { AJ_VIBRACAO, AJ_BOTOES, AJ_ZONA, AJ_TV, AJ_DECOD, AJ_TELA, AJ_ITENS };
+#endif
 static Ajustes g_aj;
 static int g_aj_sel = 0;
 static bool g_aj_mudou = false;   // salvar ao fechar
@@ -369,6 +388,9 @@ static bool g_aj_mudou = false;   // salvar ao fechar
 static void ajustes_aplicar(void) {
     vibracao_definir_escala(ajustes_escala_vibracao(&g_aj));
     controle_definir(g_aj.botoes_por_nome, ajustes_zona_pct(&g_aj));
+#ifndef __SWITCH__
+    decod_definir_placa(ajustes_usar_placa(&g_aj, (int)sysconf(_SC_NPROCESSORS_ONLN)));
+#endif
 }
 
 static void ajustes_iniciar(void) {
@@ -377,6 +399,10 @@ static void ajustes_iniciar(void) {
         ajustes_texto_vibracao(g_aj.vibracao), g_aj.botoes_por_nome ? "pelo nome" : "pela posicao",
         ajustes_zona_pct(&g_aj), g_aj.tv_1080p ? "1080p" : "720p");
     ajustes_aplicar();
+#ifndef __SWITCH__
+    if (g_aj.tela_cheia)
+        janela_tela_cheia(true);
+#endif
 }
 
 static void ajustes_montar(UiAjustes *u, bool em_jogo) {
@@ -392,16 +418,38 @@ static void ajustes_montar(UiAjustes *u, bool em_jogo) {
              g_aj.botoes_por_nome ? "Pelo nome" : "Pela posição");
     snprintf(u->itens[AJ_ZONA].nome, sizeof u->itens[0].nome, "Zona morta dos analógicos");
     snprintf(u->itens[AJ_ZONA].valor, sizeof u->itens[0].valor, "%s", ajustes_texto_zona(g_aj.zona_morta));
+#ifdef __SWITCH__
     snprintf(u->itens[AJ_TV].nome, sizeof u->itens[0].nome, "Qualidade na TV");
     snprintf(u->itens[AJ_TV].valor, sizeof u->itens[0].valor, "%s", g_aj.tv_1080p ? "1080p" : "720p");
+#else
+    snprintf(u->itens[AJ_TV].nome, sizeof u->itens[0].nome, "Qualidade do vídeo");
+    snprintf(u->itens[AJ_TV].valor, sizeof u->itens[0].valor, "%s", g_aj.tv_1080p ? "A melhor" : "720p");
+    snprintf(u->itens[AJ_DECOD].nome, sizeof u->itens[0].nome, "Decodificação do vídeo");
+    snprintf(u->itens[AJ_DECOD].valor, sizeof u->itens[0].valor, "%s", ajustes_texto_decodificador(g_aj.decodificador));
+    snprintf(u->itens[AJ_TELA].nome, sizeof u->itens[0].nome, "Tela cheia");
+    snprintf(u->itens[AJ_TELA].valor, sizeof u->itens[0].valor, "%s", g_aj.tela_cheia ? "Sim" : "Não");
+#endif
     static const char *ajuda[AJ_ITENS] = {
         "Força da vibração do controle durante o jogo.",
+#ifdef __SWITCH__
         "Pela posição: o botão de baixo do Switch (B) é o A do Xbox, como no controle do Xbox. "
         "Pelo nome: o A do Switch é o A do Xbox.",
+#else
+        "Só muda algo nos controles da Nintendo. Pela posição: o botão de baixo é o A do Xbox. "
+        "Pelo nome: o botão A é o A do Xbox.",
+#endif
         "Ignora movimentos pequenos dos analógicos. Aumente se o personagem andar ou a câmera "
         "girar sozinhos (drift).",
+#ifdef __SWITCH__
         "Com o Switch na dock, 1080p fica mais nítido na TV e usa mais internet (até ~10 Mbps). "
         "No modo portátil é sempre 720p. Vale a partir da próxima sessão.",
+#else
+        "A melhor: até 1080p ou mais, com ~20 Mbps. 720p usa ~5 Mbps e serve para redes lentas. "
+        "Vale a partir da próxima sessão.",
+        "O processador costuma ter um pouco menos de atraso; a placa de vídeo consome menos. "
+        "Automática escolhe pelo seu PC. Vale a partir da próxima sessão.",
+        "Abre o NXStream em tela cheia. F11 alterna a qualquer momento.",
+#endif
     };
     snprintf(u->ajuda, sizeof u->ajuda, "%s", ajuda[g_aj_sel]);
     snprintf(u->rodape, sizeof u->rodape, "%s", em_jogo ? "A=Mudar|B=Voltar ao menu" : "A=Mudar|+=Fechar");
@@ -434,6 +482,13 @@ static bool ajustes_tratar(u64 b) {
             case AJ_BOTOES:   g_aj.botoes_por_nome = !g_aj.botoes_por_nome; break;
             case AJ_ZONA:     g_aj.zona_morta = (g_aj.zona_morta + ZONA_NIVEIS + passo) % ZONA_NIVEIS; break;
             case AJ_TV:       g_aj.tv_1080p = !g_aj.tv_1080p; break;
+#ifndef __SWITCH__
+            case AJ_DECOD:    g_aj.decodificador = (g_aj.decodificador + DEC_OPCOES + passo) % DEC_OPCOES; break;
+            case AJ_TELA:
+                g_aj.tela_cheia = !g_aj.tela_cheia;
+                janela_tela_cheia(g_aj.tela_cheia);
+                break;
+#endif
         }
         g_aj_mudou = true;
         ajustes_aplicar();
@@ -469,7 +524,12 @@ static u64 quadro(bool *fechar) {
     // falso uma vez, e algumas esperas curtas ignoram o aviso; a próxima tela
     // que olhar já sai.
     static bool pedido_fechar = false;
-    if (pedido_fechar || !appletMainLoop()) {
+#ifdef __SWITCH__
+    bool aberto = appletMainLoop();
+#else
+    bool aberto = janela_aberta();
+#endif
+    if (pedido_fechar || !aberto) {
         pedido_fechar = true;
         *fechar = true;
         return 0;
@@ -478,7 +538,11 @@ static u64 quadro(bool *fechar) {
     //  1. aviso do sistema (hook), quando o Switch envia;
     //  2. tempo parado entre quadros. O tempo das chamadas HTTP não conta:
     //     ao fim de cada requisição, ao_terminar_http() reinicia a contagem.
+#ifdef __SWITCH__
     double parado = segundos_desde(g_tick_anterior);
+#else // o relógio do kernel conta a suspensão: não confunde com uma espera longa
+    double parado = janela_suspenso_s();
+#endif
     g_tick_anterior = armGetSystemTick();
     bool por_aviso = g_retorno_pendente;
     bool por_tempo = parado > LIMITE_SUSPENSAO_S;
@@ -686,11 +750,14 @@ static long chamar(Chamada c) {
 // Passo: login por código
 // ---------------------------------------------------------------------------
 
-// Abre a página de login no navegador do Switch, já com o código preenchido
-// (parâmetro otc). Trava até o usuário fechar o navegador.
+// Abre a página de login no navegador, já com o código preenchido (parâmetro otc).
+// No Switch, trava até o usuário fechar o navegador.
 static bool abrir_pagina_login(const AuthCodigo *codigo) {
     char url[512];
     snprintf(url, sizeof url, "%s?otc=%s", codigo->endereco, codigo->codigo_usuario);
+#ifndef __SWITCH__
+    return janela_abrir_endereco(url);
+#else
     WebCommonConfig cfg;
     WebCommonReply resposta;
     Result rc = webPageCreate(&cfg, url);
@@ -701,6 +768,7 @@ static bool abrir_pagina_login(const AuthCodigo *codigo) {
     LOG("main: navegador para o login %s (0x%x)", R_SUCCEEDED(rc) ? "fechado" : "falhou", rc);
     g_tick_anterior = armGetSystemTick(); // o tempo no navegador não é suspensão
     return R_SUCCEEDED(rc);
+#endif
 }
 
 static Passo passo_login(AuthConta *conta, const char *aviso) {
@@ -740,7 +808,7 @@ static Passo passo_login(AuthConta *conta, const char *aviso) {
                              restante > 0 ? restante / 60 : 0, restante > 0 ? restante % 60 : 0);
                 if (ui_ativa()) {
                     ui_codigo(aviso, endereco_curto(codigo.endereco), codigo.codigo_usuario, status,
-                              "A=Abrir a página no Switch|+=Fechar");
+                              "A=Abrir a página no " APARELHO "|+=Fechar");
                 } else {
                     cabecalho();
                     if (aviso) printf(COR_DESTAQ "%s" COR_FIM "\n\n", aviso);
@@ -1250,10 +1318,11 @@ static void nuvem_montar_indices(void) {
             g_faixa_idx[g_n_faixa++] = i;
 }
 
-// Teclado do Switch para a busca. true = o texto mudou (inclusive para vazio).
+// Texto da busca: teclado do Switch, ou o do PC. true = o texto mudou (inclusive para vazio).
 static bool busca_teclado(char *texto, size_t tam) {
-    SwkbdConfig kbd;
     char saida[64] = "";
+#ifdef __SWITCH__
+    SwkbdConfig kbd;
     Result rc = swkbdCreate(&kbd, 0);
     if (R_FAILED(rc)) {
         LOG("main: teclado indisponivel (0x%x)", rc);
@@ -1270,6 +1339,23 @@ static bool busca_teclado(char *texto, size_t tam) {
     g_tick_anterior = armGetSystemTick(); // o tempo no teclado não é suspensão
     if (R_FAILED(rc)) // cancelado (B) ou erro: mantém a busca
         return false;
+#else
+    janela_digitar(true, texto);
+    bool fechar = false;
+    u64 b = 0;
+    while (!fechar && !(b & (HidNpadButton_A | HidNpadButton_B))) {
+        char campo[80];
+        bool cursor = (int)(relogio_s() * 2) % 2;
+        snprintf(campo, sizeof campo, "%s%s", janela_texto(), cursor ? "|" : " ");
+        mostrar_mensagem(UI_INFO, campo, "Digite o nome do jogo no teclado.", "A=Buscar|B=Cancelar");
+        b = quadro(&fechar);
+        aba_ignorar();
+    }
+    snprintf(saida, sizeof saida, "%s", janela_texto());
+    janela_digitar(false, NULL);
+    if (!(b & HidNpadButton_A))
+        return false;
+#endif
     // Tira espaços das pontas
     char *ini = saida;
     while (*ini == ' ')
@@ -1651,7 +1737,7 @@ static Passo passo_nuvem(AuthConta *conta) {
             snprintf(n.info, sizeof n.info, "%s%s%s", atual->editora, atual->editora[0] && atual->recente ? " · " : "",
                      atual->recente ? "jogado recentemente" : "");
         } else if (g_busca[0]) {
-            snprintf(n.aviso, sizeof n.aviso, "Nenhum jogo com “%.40s”.\nY busca de novo; B mostra todos.", g_busca);
+            snprintf(n.aviso, sizeof n.aviso, "Nenhum jogo com “%.40s”.", g_busca);
         } else {
             snprintf(n.aviso, sizeof n.aviso, "Nenhum jogo liberado para esta conta na nuvem.");
         }
@@ -1859,8 +1945,12 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
         modo_ui();
         if (ui_ativa()) {
             ui_lista("Seus consoles", conta_txt, itens, total, sel, total ? mensagem : vazia,
+#ifdef __SWITCH__
                      total ? "A=Conectar|Y=Atualizar|-=Diagnóstico|+=Fechar"  // v0.16.1: sair da conta foi para o Perfil
                            : "Y=Atualizar|-=Diagnóstico|+=Fechar");
+#else // o diagnóstico em texto é do Switch; aqui o - (F5, View) atualiza, como na nuvem
+                     total ? "A=Conectar|-=Atualizar|+=Fechar" : "-=Atualizar|+=Fechar");
+#endif
         } else {
             cabecalho();
             printf("%s\n\n", conta_txt);
@@ -1880,7 +1970,11 @@ static Passo passo_lista(AuthConta *conta, AuthStreaming *streaming) {
         if (b & HidNpadButton_Y)
             return PASSO_LISTA;
         if (b & HidNpadButton_Minus)
+#ifdef __SWITCH__
             return PASSO_DIAG;
+#else
+            return PASSO_LISTA;
+#endif
         if ((b & HidNpadButton_AnyUp) && sel > 0)
             sel--;
         if ((b & HidNpadButton_AnyDown) && sel < consoles.total - 1)
@@ -2144,7 +2238,7 @@ static const char *para_nuvem(const char *t, char *buf, size_t tam) {
     if (!g_na_nuvem || !t)
         return t;
     if (strstr(t, "mesma rede"))
-        return "Confira a internet do Switch e tente de novo.";
+        return "Confira a internet do " APARELHO " e tente de novo.";
     static const char *de[] = {"O console", "do console", "com o console"};
     static const char *para[] = {"O servidor da nuvem", "do servidor da nuvem", "com a nuvem"};
     for (int i = 0; i < 3; i++) {
@@ -2206,7 +2300,11 @@ static void desenhar_menu(int item, bool estatisticas, double conectado_ha) {
 }
 
 static void desenhar_aviso_menu(void) {
+#ifdef __SWITCH__
     const char *t = " Segure + e - por 1 s para abrir o menu ";
+#else
+    const char *t = "Menu: Esc, ou View + Menu segurados no controle";
+#endif
     sobre_cursor((SOBRE_COLUNAS - (int)strlen(t)) / 2, SOBRE_LINHAS - 2);
     sobre_printf("%s", t);
 }
@@ -2268,6 +2366,10 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
     double mais_desde = -1, menos_desde = -1; // atalho do botão Xbox (+ segurado, clique no -)
     bool mais_em_atalho = false;
     bool primeiro_botao_logado = false;
+#ifndef __SWITCH__
+    // Pacotes de controle: 60 por segundo, ou antes se um botão mudar (até a cada 8 ms)
+    double ultimo_envio = 0, proximo_envio = 0;
+#endif
 
     for (;;) {
         ConexaoEstado e;
@@ -2368,10 +2470,10 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     }
                 } else if (e.falhou) {
                     return falha_conexao(streaming, sessao, "A conexao com o console falhou.",
-                                         "Confira se o Switch e o Xbox estao na mesma rede.");
+                                         "Confira se o " APARELHO " e o Xbox estao na mesma rede.");
                 } else if (na_etapa > CONEXAO_LIMITE_CONECTAR_S) {
                     return falha_conexao(streaming, sessao, "O console nao completou a conexao.",
-                                         "Confira se o Switch e o Xbox estao na mesma rede.");
+                                         "Confira se o " APARELHO " e o Xbox estao na mesma rede.");
                 }
                 break;
 
@@ -2648,7 +2750,14 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
             decod_liberar_quadro(decod_pegar_quadro());
             svcSleepThread(16000000ULL);
         } else if (video_tela_ativa()) {
+#ifdef __SWITCH__
             long long pts = video_tela_desenhar(decod_pegar_quadro()); // espera o vsync
+#else
+            // Quadro novo, botão ou a hora do próximo pacote: o que vier primeiro
+            double base = relogio_s() - segundos_desde(inicio);
+            bool tem = janela_esperar_quadro(base + ultimo_envio + 0.008, base + proximo_envio);
+            long long pts = video_tela_desenhar(tem ? decod_pegar_quadro() : NULL);
+#endif
             if (pts >= 0 && num_metadados < INPUT_MAX_METADADOS) {
                 uint32_t ms = (uint32_t)(segundos_desde(inicio) * 1000.0);
                 metadados[num_metadados++] = (MetadadoQuadro){(uint32_t)pts, ms, ms, ms, ms};
@@ -2669,6 +2778,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
             // o app: na fase 3 os botões vão para o jogo)
             double agora = segundos_desde(inicio);
             bool combinacao = (segurados & HidNpadButton_Plus) && (segurados & HidNpadButton_Minus);
+#ifdef __SWITCH__
             // Botão Xbox: com + segurado, um clique no - (solto antes de 1 s, sem abrir o menu)
             bool mais = segurados & HidNpadButton_Plus;
             if (mais && mais_desde < 0) {
@@ -2692,6 +2802,18 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                     menu_xbox_ate = agora + 0.1;
                 mais_desde = -1;
             }
+#else // o controle do Xbox tem o botão Xbox; Esc abre e fecha o menu
+            (void)mais_desde, (void)menos_desde, (void)mais_em_atalho, (void)menu_xbox_ate;
+            if (janela_pediu_menu() && !esperar_soltar) {
+                if (menu_aberto && ajustes_jogo)
+                    ajustes_salvar_se_mudou();
+                menu_aberto = !menu_aberto;
+                ajustes_jogo = false;
+                menu_item = 0;
+                menu_mudou = true;
+                b = 0; // o mesmo Esc não vale também como B dentro do menu
+            }
+#endif
             if (!combinacao) {
                 segurando_desde = -1;
                 esperar_soltar = false;
@@ -2744,12 +2866,24 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
 
             // --- Controle -> Xbox (fase 3): um pacote por quadro de tela, com os
             // metadados dos quadros exibidos, como o cliente oficial
-            if (e.handshake_ok) {
+#ifdef __SWITCH__
+            const bool enviar = true;
+#else
+            const bool enviar = agora >= proximo_envio || (controle_mudou() && agora - ultimo_envio >= 0.008);
+            if (enviar) {
+                ultimo_envio = agora;
+                proximo_envio = agora - proximo_envio < 1.0 / 60 ? proximo_envio + 1.0 / 60 : agora + 1.0 / 60;
+                if (proximo_envio < agora + 0.008) // saiu antes da hora por causa de um botão
+                    proximo_envio = agora + 1.0 / 60;
+            }
+#endif
+            if (e.handshake_ok && enviar) {
                 EstadoControle c;
                 if (menu_aberto || esperar_soltar || !g_em_foco) {
                     memset(&c, 0, sizeof c); // menu aberto ou HOME: controle parado no Xbox
                 } else {
                     controle_ler(&g_controle, &c);
+#ifdef __SWITCH__
                     // + só vira Menu do Xbox depois de 0,3 s sem o - (ou num toque rápido,
                     // ao soltar); com + segurado o - é do NXStream (botão Xbox / menu)
                     c.botoes &= (uint16_t)~XB_MENU;
@@ -2759,6 +2893,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
                         c.botoes |= XB_MENU;
                     if (mais || combinacao)
                         c.botoes &= (uint16_t)~XB_VIEW;
+#endif
                 }
                 if (agora < nexus_ate)
                     c.botoes |= XB_NEXUS;
@@ -2792,7 +2927,7 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
 // "ConnectedStandby". Assim ele não acorda de longe; a v0.11.1 esperava e tentava
 // por 1 min, sem efeito. v0.11.2: avisa na hora o que fazer.
 #define DETALHE_XBOX_DESLIGADO \
-    "Ele nao esta em repouso, entao nao da para liga-lo de longe. Ligue o console pelo botao e aperte A.\n" \
+    "Ele nao esta em repouso, entao nao da para liga-lo de longe. Ligue o console pelo botao e tente de novo.\n" \
     "Para o NXStream ligar o Xbox sozinho: Configuracoes > Geral > Opcoes de energia > Suspensao."
 
 static void mostrar_espera_ligar(int segundos) {
@@ -2891,6 +3026,12 @@ static const char *estado_nuvem_texto(XSessaoEstado e) {
 // v0.16.0: 1080p só com "Qualidade na TV" = 1080p e o Switch na dock; decidido
 // a cada sessão aberta (vale para a sessão inteira, mesmo se tirar da dock)
 static void definir_resolucao(void) {
+#ifndef __SWITCH__
+    bool melhor = g_aj.tv_1080p && !linux_forcar_720p();
+    xapi_definir_1080p(melhor);
+    conexao_definir_resolucao(melhor ? 1920 : 1280, melhor ? 1080 : 720);
+    LOG("main: qualidade pedida: %s", melhor ? "a melhor" : "720p");
+#else
     bool dock = appletGetOperationMode() == AppletOperationMode_Console;
     bool alta = g_aj.tv_1080p && dock;
     xapi_definir_1080p(alta);
@@ -2898,6 +3039,7 @@ static void definir_resolucao(void) {
     video_tela_definir_tamanho(alta ? 1920 : 1280, alta ? 1080 : 720);
     LOG("main: resolucao pedida %s (%s, configuracao %s)", alta ? "1080p" : "720p", dock ? "na dock" : "portatil",
         g_aj.tv_1080p ? "1080p" : "720p");
+#endif
 }
 
 static Passo abrir_sessao_uma(AuthConta *conta, AuthStreaming *streaming, XSessao *sessao_saida, double *preparo,
@@ -3161,7 +3303,7 @@ static void mostrar_sem_internet(double passou) {
                         : "Assim que a internet voltar, o app reconecta ao console.",
              tempo);
     g_reconectando = true;
-    mostrar_conexao("O Switch está sem internet", detalhe, "B=Voltar para a lista|+=Fechar");
+    mostrar_conexao("O " APARELHO " está sem internet", detalhe, "B=Voltar para a lista|+=Fechar");
 }
 
 // Retorna PASSO_RECONECTAR quando a internet voltar; ou lista/aba/sair/erro.
@@ -3189,10 +3331,10 @@ static Passo esperar_internet(const AuthStreaming *s) {
             if (passou >= INTERNET_ESPERA_MAX_S) {
                 LOG("main: a internet nao voltou em %d min", INTERNET_ESPERA_MAX_S / 60);
                 g_reconectando = false;
-                return erro_sessao("O Switch continua sem internet.",
-                                   g_na_nuvem ? "A conexão não voltou em 10 minutos. Confira o Wi-Fi e tente de "
+                return erro_sessao("O " APARELHO " continua sem internet.",
+                                   g_na_nuvem ? "A conexão não voltou em 10 minutos. Confira a rede e tente de "
                                                 "novo: o jogo na nuvem abre outra vez, a partir do último salvamento."
-                                              : "A conexão não voltou em 10 minutos. Confira o Wi-Fi e tente de novo.");
+                                              : "A conexão não voltou em 10 minutos. Confira a rede e tente de novo.");
             }
             proximo_teste = passou + INTERNET_INTERVALO_S;
         }
@@ -3361,10 +3503,10 @@ static Passo passo_sessao(AuthConta *conta, AuthStreaming *streaming) {
                 g_reconectando = false;
                 if (g_na_nuvem) // v0.15.1: mensagem própria da nuvem (log de 04/12)
                     return erro_sessao("Não foi possível voltar ao jogo na nuvem.",
-                                       "Confira a internet do Switch e tente de novo: o jogo abre outra vez, a "
+                                       "Confira a internet do " APARELHO " e tente de novo: o jogo abre outra vez, a "
                                        "partir do último salvamento.");
                 return erro_sessao("Não foi possível reconectar ao console.",
-                                   "Confira o Wi-Fi do Switch e se o Xbox continua ligado ou em repouso.");
+                                   "Confira " A_REDE " e se o Xbox continua ligado ou em repouso.");
             }
             // 1ª tentativa na hora; depois 1, 2, 4, 8 s
             if (tentativa > 1) {
@@ -3482,6 +3624,7 @@ static Passo passo_diag(void) {
 
 // ---------------------------------------------------------------------------
 int main(int argc, char *argv[]) {
+#ifdef __SWITCH__
     (void)argc; (void)argv;
 
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -3513,8 +3656,17 @@ int main(int argc, char *argv[]) {
     // aberta no servidor). Se o app travar, o sistema fecha à força em 15 s.
     bool saida_travada = appletGetAppletType() == AppletType_Application && R_SUCCEEDED(appletLockExit());
 
+#else
+    int saida;
+    if (!linux_iniciar(argc, argv, &saida))
+        return saida;
+    terminar_instalar();
+    g_tick_anterior = armGetSystemTick();
+#endif
+
     http_definir_ao_terminar(ao_terminar_http);
 
+#ifdef __SWITCH__
     if (appletGetAppletType() != AppletType_Application) {
         mostrar_mensagem(UI_ERRO, "O NXStream precisa ser aberto em title mode.",
                          "Segure R ao abrir um jogo e escolha o NXStream no menu.", "+=Fechar");
@@ -3523,6 +3675,10 @@ int main(int argc, char *argv[]) {
     } else if (R_FAILED(rc_rede) || !http_iniciar()) {
         char det[64];
         snprintf(det, sizeof det, "Código 0x%x. Confira se o Wi-Fi está ligado.", rc_rede);
+#else
+    if (!http_iniciar()) {
+        const char *det = NULL;
+#endif
         mostrar_mensagem(UI_ERRO, "Falha ao iniciar a rede.", det, "+=Fechar");
         esperar_botao(HidNpadButton_Plus);
     } else {
@@ -3616,11 +3772,16 @@ int main(int argc, char *argv[]) {
         http_encerrar();
     }
 
+#ifdef __SWITCH__
     if (saida_travada)
         appletUnlockExit();
     appletUnhook(&cookie);
     log_fechar();
     socketExit();
     soltar_janela();
+#else
+    soltar_janela();
+    linux_encerrar();
+#endif
     return 0;
 }

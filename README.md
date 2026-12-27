@@ -3,14 +3,14 @@
 <h1 align="center">NXStream</h1>
 
 <p align="center">
-<img src="https://img.shields.io/badge/platform-Nintendo%20Switch-e60012" alt="Platform">
+<img src="https://img.shields.io/badge/platform-Nintendo%20Switch%20%7C%20Linux-e60012" alt="Platform">
 <img src="https://img.shields.io/badge/language-C-blue" alt="Language">
 <img src="https://img.shields.io/badge/license-GPL--3.0-green" alt="License">
 <img src="https://img.shields.io/badge/version-0.17.0-2bd46a" alt="Version">
 <img src="https://img.shields.io/badge/status-beta-orange" alt="Status">
 </p>
 
-**Xbox Remote Play and Xbox Cloud Gaming client for Nintendo Switch (homebrew).** Play your own Xbox Series X|S or Xbox One on your Switch over your home network, or play Game Pass games straight from Microsoft's cloud: 720p at 60 fps, hardware video decoding, sound and full controller support.
+**Xbox Remote Play and Xbox Cloud Gaming client for Nintendo Switch (homebrew) and [Linux](#linux).** Play your own Xbox Series X|S or Xbox One on your Switch over your home network, or play Game Pass games straight from Microsoft's cloud: 720p at 60 fps, hardware video decoding, sound and full controller support.
 
 Built from scratch with a focus on reliability: it reconnects by itself after the Switch sleeps, keeps streaming when you press HOME, and doesn't drop under heavy input.
 
@@ -159,20 +159,41 @@ make -C tests                 # parser and RTP assembler tests on the PC
 make -C tests/ui              # renders the interface screens to images on the PC
 ```
 
-## Linux (prototype)
+## Linux
 
-An early Linux port shares the sign-in, API and WebRTC code with the Switch version. So far it signs in, lists your consoles and plays them with video, sound, controller and rumble; **cloud gaming, settings and automatic reconnection are not there yet**.
+The same app also runs on Linux PCs: consoles, cloud games, settings, profile, in-game menu, statistics and automatic reconnection all come from the same code as the Switch version. It asks the console for its best quality (1080p at 60 fps on a Series X), with sound, controller and rumble.
 
-Requires SDL3, FFmpeg, Opus, libcurl, OpenSSL and the usual build tools (gcc, make, python3, autoconf, automake, libtool, pkg-config).
+**Arch Linux and CachyOS** (builds and installs a package, with an entry in the applications menu):
 
 ```sh
-sh scripts/compilar-deps-linux.sh     # once: builds libdatachannel into deps/linux
-make -f Makefile.linux                # produces ./nxstream-linux
-make -f Makefile.linux testar         # end-to-end video, sound and controller test, no Xbox needed
-./nxstream-linux                      # best quality the console offers; add --720p on slow networks
+git clone https://github.com/gtvsrd/nxstream.git
+cd nxstream/empacotamento/arch
+makepkg -si
 ```
 
-While playing: **F11** toggles full screen; **Esc**, or holding **View + Menu** on the controller, disconnects. While its window has focus, NXStream takes the controller for itself, so Steam and the desktop do not react to it. Bluetooth headphones add their own sound delay (often 150 ms or more). Sign-in and log are kept in `~/.local/share/nxstream`.
+**Other distributions** need SDL3, FFmpeg, Opus, libcurl, OpenSSL, Noto Sans and the usual build tools (gcc, make, python3, autoconf, automake, libtool, pkg-config):
+
+```sh
+sh scripts/compilar-deps-linux.sh             # once: builds libdatachannel into deps/linux
+make -f Makefile.linux                        # produces ./nxstream-linux
+sudo make -f Makefile.linux instalar          # optional: /usr/local/bin/nxstream and the menu entry
+make -f Makefile.linux testar                 # optional: the whole app against a simulated console
+```
+
+| | Controller | Keyboard |
+|---|---|---|
+| Choose / back | A / B | Enter / Esc |
+| Switch tabs | LB / RB | Q / E, or Tab |
+| Refresh | View | F5 |
+| Close the app | Menu | F10 |
+| In-game menu | hold View + Menu for 1 s | Esc |
+| Full screen | in Settings | F11 |
+
+- **Controller:** while its window has focus, NXStream takes the controller for itself, so Steam and the desktop do not react to it. Playing with the keyboard is not supported.
+- **Video decoding:** *Automática* uses the CPU on PCs with 8 threads or more, where it adds slightly less delay, and the graphics card (NVDEC, VA-API or Vulkan) on smaller ones. You can choose either in Settings.
+- **Slow network:** pick 720p in Settings, or run `nxstream --720p` for one session. `--tela-cheia` starts in full screen.
+- **Bluetooth headphones** add their own sound delay (often 150 ms or more), and on some PCs they disturb the Wi-Fi.
+- Sign-in, settings and log are kept in `~/.local/share/nxstream`.
 
 ## Built with
 

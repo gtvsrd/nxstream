@@ -1,42 +1,30 @@
-// NXStream (Linux) - janela SDL3: telas do app, vídeo e teclado
+// NXStream (Linux) - janela SDL3: telas do app, vídeo, teclado e foco
 //
-// A janela roda na thread principal (exigência da SDL). O fluxo do app (login,
-// lista, sessão, conexão) roda em outra thread e usa as funções tela_*, que
-// podem ser chamadas de qualquer thread.
+// Faz no PC o papel do framebuffer da libnx (ui_iniciar, ui_desenhar...) e do
+// deko3d (media/video_tela.h) no Switch, para source/main.c ser o mesmo nos dois.
+// Tudo aqui é da thread principal.
 #pragma once
-#include "input/pacote_input.h"
-#include "ui/tela.h"
 #include <stdbool.h>
+#include <stddef.h>
 
-typedef enum {
-    TECLA_NENHUMA, TECLA_OK, TECLA_VOLTAR, TECLA_CIMA, TECLA_BAIXO, TECLA_ATUALIZAR, TECLA_SAIR_CONTA,
-} Tecla;
+// Argumentos, pasta de dados, log e janela. false = sair com *saida.
+bool linux_iniciar(int argc, char *argv[], int *saida);
+bool linux_forcar_720p(void);     // --720p: ganha da configuração
+void linux_encerrar(void);
 
-// --- Thread principal ---------------------------------------------------------
-bool janela_abrir(void);
-void janela_rodar(void);          // volta quando janela_fechar() for chamada
-void janela_destruir(void);
+bool janela_aberta(void);         // false = o usuário fechou a janela
+void janela_tela_cheia(bool sim);
+bool janela_abrir_endereco(const char *url); // no navegador do sistema
+// Tempo de suspensão do PC desde a última chamada, em segundos
+double janela_suspenso_s(void);
 
-// --- Qualquer thread ----------------------------------------------------------
-void janela_fechar(void);         // o fluxo terminou: janela_rodar() volta
-bool janela_saindo(void);         // o usuário fechou a janela
-Tecla janela_tecla(void);         // última tecla ainda não tratada
-// Espera até `s` segundos ou uma tecla/fechamento da janela
-Tecla janela_esperar(double s);
-void janela_abrir_endereco(const char *url);  // no navegador do sistema
+// Jogo: espera um quadro novo (true) ou, sem ele, até `ate` (segundos do relógio
+// monotônico). Volta antes se um botão mudar, mas não antes de `minimo`.
+bool janela_esperar_quadro(double minimo, double ate);
+bool janela_pediu_menu(void);     // Esc durante o jogo (uma vez por toque)
 
-void janela_mostrar_video(bool sim);
-// Metadados dos quadros exibidos desde a última chamada (para o canal input)
-int  janela_metadados(MetadadoQuadro *saida, int max);
-unsigned long janela_quadros_exibidos(void);
-// Atraso do quadro completo até a troca de imagem, em ms, desde a última chamada
-void janela_atraso(double *medio, double *maximo);
-
-void tela_conta(const char *gamertag);
-void tela_status(const char *titulo, const char *status, const char *detalhe, const char *rodape);
-void tela_codigo(const char *aviso, const char *endereco, const char *codigo, const char *status, const char *rodape);
-void tela_mensagem(UiTipo tipo, const char *titulo, const char *detalhe, const char *rodape);
-void tela_lista(const char *titulo, const char *subtitulo, const UiItem *itens, int total, int selecionado,
-                const char *mensagem, const char *rodape);
+// Texto pelo teclado (busca): enquanto ligado, as letras não valem como botões
+void janela_digitar(bool sim, const char *inicial);
+const char *janela_texto(void);
 
 double relogio_s(void);           // segundos, relógio monotônico

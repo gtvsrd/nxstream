@@ -17,11 +17,20 @@ int main(void) {
     a.botoes_por_nome = true;
     a.zona_morta = 2;
     a.tv_1080p = true;
+    a.decodificador = DEC_PROCESSADOR;
+    a.tela_cheia = true;
     char *json = ajustes_para_json(&a);
     Ajustes b;
     ajustes_de_json(json, &b);
     free(json);
     assert(b.vibracao == VIB_FRACA && b.botoes_por_nome && b.zona_morta == 2 && b.tv_1080p);
+    assert(b.decodificador == DEC_PROCESSADOR && b.tela_cheia);
+    // Decodificação do vídeo (Linux): automática pela folga do processador, ou a escolhida
+    assert(!ajustes_usar_placa(&b, 2));
+    b.decodificador = DEC_AUTOMATICO;
+    assert(ajustes_usar_placa(&b, 4) && !ajustes_usar_placa(&b, 8));
+    b.decodificador = DEC_PLACA;
+    assert(ajustes_usar_placa(&b, 32));
     assert(ajustes_zona_pct(&b) == 10);
     assert(fabsf(ajustes_escala_vibracao(&b) - 0.35f) < 1e-6f);
 

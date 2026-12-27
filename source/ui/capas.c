@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <switch.h>
 
 #define SLOTS     64    // capas na memória (~115 KB cada)
 #define THREADS   2

@@ -33,6 +33,10 @@ typedef struct {
 } DecodEstado;
 
 bool decod_iniciar(void);
+#ifndef __SWITCH__
+// Linux: usar a placa de vídeo, se houver (padrão), ou sempre a CPU. Vale no próximo decod_iniciar().
+void decod_definir_placa(bool sim);
+#endif
 // Chamado pela thread de rede para cada quadro H.264 completo (Annex B)
 // `rtp`: timestamp RTP do quadro; volta em AVFrame.pts do quadro decodificado
 void decod_enviar(const uint8_t *dados, size_t tamanho, bool quadro_chave, uint32_t rtp);
@@ -42,6 +46,7 @@ void decod_limpar_pedido_chave(void);
 // nenhum novo. Quem chama fica com ele (av_frame_free quando não precisar mais).
 struct AVFrame;
 struct AVFrame *decod_pegar_quadro(void);
+bool decod_tem_quadro(void);
 // Solta um quadro de decod_pegar_quadro() sem desenhar (ex.: app em segundo plano). Aceita NULL.
 void decod_liberar_quadro(struct AVFrame *quadro);
 void decod_encerrar(void);

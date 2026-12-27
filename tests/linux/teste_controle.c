@@ -25,8 +25,9 @@ static bool SDLCALL ao_gatilhos(void *u, Uint16 e, Uint16 d) { (void)u; g_gat_es
 static EstadoControle ler(bool no_jogo) {
     EstadoControle c;
     SDL_UpdateGamepads();
-    controle_quadro(no_jogo);
-    controle_ler(&c);
+    controle_atualizar(no_jogo);
+    controle_ler(NULL, &c);
+    vibracao_atualizar(NULL, no_jogo);
     return c;
 }
 static bool parado(EstadoControle c) {
@@ -109,7 +110,7 @@ static void testar_reserva(void) {
         emitir(u, EV_KEY, BTN_THUMBL, 1);
         conferir(controle_mudou() == false, "nada mudou antes da leitura");
         SDL_UpdateGamepads();
-        controle_quadro(true);
+        controle_atualizar(true);
         conferir(controle_mudou(), "mudanca avisada na hora");
         conferir(ler(true).botoes == XB_LS && teclas_vistas(outro) == 0, "com reserva so o app recebe");
         emitir(u, EV_KEY, BTN_THUMBL, 0);
@@ -181,12 +182,12 @@ int main(void) {
     // Toque mais curto que o intervalo entre dois envios
     EstadoControle c;
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_SOUTH, true);
-    SDL_UpdateGamepads(); controle_quadro(true);
+    SDL_UpdateGamepads(); controle_atualizar(true);
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_SOUTH, false);
-    SDL_UpdateGamepads(); controle_quadro(true);
-    controle_ler(&c);
+    SDL_UpdateGamepads(); controle_atualizar(true);
+    controle_ler(NULL, &c);
     conferir(c.botoes == XB_A, "toque rapido nao se perde");
-    controle_ler(&c);
+    controle_ler(NULL, &c);
     conferir(c.botoes == 0, "e vale uma vez so");
 
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, 32767);
@@ -204,12 +205,26 @@ int main(void) {
     // View + Menu
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_BACK, true);
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_START, true);
-    conferir(ler(true).botoes == 0 && !controle_pediu_saida(), "View + Menu nao chegam ao jogo");
-    SDL_Delay(1600);
-    ler(true);
-    conferir(controle_pediu_saida() && !controle_pediu_saida(), "View + Menu segurados pedem para sair");
+    conferir(ler(true).botoes == 0, "View + Menu nao chegam ao jogo");
+    conferir(controle_botoes() == (HidNpadButton_Plus | HidNpadButton_Minus), "e abrem o menu do app");
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_BACK, false);
     SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_START, false);
+    ler(true);
+
+    // Botão usado no menu do app: não vale no jogo nem ao ser solto
+    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_SOUTH, true);
+    SDL_Delay(120); // menu aberto: ninguém lê o controle para o jogo
+    conferir(parado(ler(true)), "botao do menu nao passa para o jogo");
+    SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_SOUTH, false);
+    conferir(ler(true).botoes == 0 && ler(true).botoes == 0, "nem quando e solto");
+
+    // Configurações
+    controle_definir(false, 20);
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, 4000);
+    conferir(ler(true).lx == 0, "zona morta de 20%");
+    controle_definir(false, 0);
+    conferir(ler(true).lx == 4000, "sem zona morta");
+    SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, 0);
     ler(true);
 
     // Vibração: 100%, 50%, 20%, 0% por 200 ms

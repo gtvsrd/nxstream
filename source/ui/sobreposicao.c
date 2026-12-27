@@ -39,11 +39,13 @@ static UiAjustes g_aj, g_aj_desenhado;
 static bool g_est_ativo, g_est_desenhado_ativo;
 static UiEstatisticas g_est, g_est_desenhado;
 
+#ifdef __SWITCH__
 // Mesmas cores do console do libnx (console_sw.c): 8 normais e 8 fortes
 static const uint32_t CORES[16] = {
     0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xC0C0C0,
     0x808080, 0xFF0000, 0x00FF00, 0xFFFF00, 0x0000FF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,
 };
+#endif
 
 void sobre_limpar(uint8_t fundo) {
     memset(g_tela, 0, sizeof g_tela);
@@ -167,6 +169,7 @@ bool sobre_mudou(void) {
 }
 
 void sobre_renderizar(uint32_t *pixels, int passo) {
+#ifdef __SWITCH__
     // Fonte do console do libnx: 16 u16 por caractere, linha r = bits de fonte[r],
     // coluna x = bit (0x8000 >> x) (ver ConsoleSwRenderer_drawChar)
     const uint16_t *fonte = (const uint16_t *)consoleGetDefault()->font.gfx;
@@ -195,6 +198,23 @@ void sobre_renderizar(uint32_t *pixels, int passo) {
             }
         }
     }
+#else // no PC não há a fonte do console: cada linha com texto vira um aviso centralizado
+    for (int i = 0; i < SOBRE_ALTURA; i++)
+        for (int x = 0; x < SOBRE_LARGURA; x++)
+            pixels[i * passo + x] = (uint32_t)g_fundo << 24;
+    for (int ly = 0; ly < SOBRE_LINHAS; ly++) {
+        char linha[SOBRE_COLUNAS + 1];
+        int n = 0;
+        for (int lx = 0; lx < SOBRE_COLUNAS; lx++)
+            if (g_tela[ly][lx].usado && (n || g_tela[ly][lx].c != ' '))
+                linha[n++] = (char)g_tela[ly][lx].c;
+        while (n && linha[n - 1] == ' ')
+            n--;
+        linha[n] = 0;
+        if (n)
+            ui_aviso_video(pixels, passo, ly * 16 - 16, linha);
+    }
+#endif
     if (g_est_ativo)
         ui_estatisticas_video(pixels, passo, &g_est);
     g_est_desenhado = g_est;

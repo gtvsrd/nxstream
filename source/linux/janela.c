@@ -1,42 +1,44 @@
 // NXStream (Linux) - janela SDL3 (ver janela.h)
-#include "janela.h"
+#include "linux/janela.h"
 #include "linux/controle.h"
 #include "core/log.h"
 #include "media/decodificador.h"
+#include "media/video_tela.h"
+#include "ui/sobreposicao.h"
+#include "ui/tela.h"
 
 #include <SDL3/SDL.h>
 #include <libavutil/frame.h>
 #include <libavutil/pixdesc.h>
-#include <pthread.h>
-#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <switch.h>
 
+#define QUADRO_UI_S (1.0 / 60) // as animações das telas contam com 60 quadros/s
+
 static SDL_Window *g_janela;
 static SDL_Renderer *g_render;
-static SDL_Texture *g_tex_ui, *g_tex_video;
+static SDL_Texture *g_tex_ui, *g_tex_sobre, *g_tex_video;
 static int g_vid_l, g_vid_a;
 static SDL_Colorspace g_vid_cores;
-static bool g_tem_imagem;          // já há um quadro na textura de vídeo
+static SDL_PixelFormat g_vid_formato;
 static unsigned char *g_fonte;
 
-static atomic_bool g_saindo, g_acabou, g_video;
-static atomic_int g_tecla;
-static bool g_no_controle;        // o rodapé mostra botões do controle, não teclas (thread principal)
-static atomic_ulong g_exibidos;
+static enum { M_NADA, M_UI, M_VIDEO } g_modo;
+static bool g_fechada, g_no_controle, g_redesenhar, g_menu;
+static bool g_tem_imagem, g_sobre_visivel;
+static double g_t0, g_desenhou;
+static char g_erro_video[160];
 
-// Protege o estado das telas (ui/tela.c não é seguro entre threads) e os metadados
-static pthread_mutex_t g_trava = PTHREAD_MUTEX_INITIALIZER;
-static MetadadoQuadro g_meta[INPUT_MAX_METADADOS];
-static int g_num_meta;
-static double g_atraso_soma, g_atraso_max;
-static int g_atraso_n;
+// Teclado: teclas apertadas viram os mesmos botões do controle
+static u64 g_teclas, g_teclas_novas, g_antes;
+static bool g_digitando;
+static char g_texto[41];
 
 double relogio_s(void) { return armGetSystemTick() / 1e9; }
 
 // ---------------------------------------------------------------------------
-// Fonte: a mesma tela do Switch, com uma fonte TrueType do sistema
+// Abrir e fechar
 // ---------------------------------------------------------------------------
 static bool carregar_fonte(void) {
     const char *caminhos[] = {
@@ -60,6 +62,10 @@ static bool carregar_fonte(void) {
     return false;
 }
 
+static SDL_Texture *textura_ui(void) {
+    return SDL_CreateTexture(g_render, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, UI_LARGURA, UI_ALTURA);
+}
+
 bool janela_abrir(void) {
     SDL_SetAppMetadata("NXStream", APP_VERSION, "io.github.gtvsrd.nxstream");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -79,34 +85,262 @@ bool janela_abrir(void) {
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         LOG("janela: sem controles: %s", SDL_GetError());
     SDL_SetRenderVSync(g_render, 1);
-    g_tex_ui = SDL_CreateTexture(g_render, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, UI_LARGURA, UI_ALTURA);
-    if (!g_tex_ui) {
+    g_tex_ui = textura_ui();
+    g_tex_sobre = textura_ui();
+    if (!g_tex_ui || !g_tex_sobre) {
         LOG("janela: textura das telas falhou: %s", SDL_GetError());
         return false;
     }
+    SDL_SetTextureBlendMode(g_tex_ui, SDL_BLENDMODE_NONE);
+    SDL_SetTextureBlendMode(g_tex_sobre, SDL_BLENDMODE_BLEND);
     LOG("janela: SDL %d, video %s, desenho %s", SDL_GetVersion(), SDL_GetCurrentVideoDriver(),
         SDL_GetRendererName(g_render));
+    g_t0 = relogio_s();
+    ui_definir_entrada(UI_TECLADO);
     return carregar_fonte();
 }
 
 void janela_destruir(void) {
     controle_encerrar();
     SDL_DestroyTexture(g_tex_video);
+    SDL_DestroyTexture(g_tex_sobre);
     SDL_DestroyTexture(g_tex_ui);
     SDL_DestroyRenderer(g_render);
     SDL_DestroyWindow(g_janela);
+    g_tex_video = g_tex_sobre = g_tex_ui = NULL;
+    g_render = NULL;
+    g_janela = NULL;
     SDL_Quit();
     SDL_free(g_fonte);
+    g_fonte = NULL;
+}
+
+bool janela_aberta(void) { return !g_fechada; }
+
+void janela_tela_cheia(bool sim) {
+    if (sim != !!(SDL_GetWindowFlags(g_janela) & SDL_WINDOW_FULLSCREEN))
+        SDL_SetWindowFullscreen(g_janela, sim);
+}
+
+bool janela_abrir_endereco(const char *url) {
+    bool ok = !strncmp(url, "https://", 8) && SDL_OpenURL(url);
+    if (!ok)
+        LOG("janela: nao foi possivel abrir o navegador"); // sem o endereço: ele leva o código de login
+    return ok;
+}
+
+// CLOCK_BOOTTIME anda com o PC suspenso; CLOCK_MONOTONIC, não
+double janela_suspenso_s(void) {
+    static double antes = -1;
+    struct timespec b, m;
+    clock_gettime(CLOCK_MONOTONIC, &m);
+    clock_gettime(CLOCK_BOOTTIME, &b);
+    double dif = (double)(b.tv_sec - m.tv_sec) + (b.tv_nsec - m.tv_nsec) / 1e9;
+    double parado = antes < 0 ? 0 : dif - antes;
+    antes = dif;
+    return parado > 0 ? parado : 0;
 }
 
 // ---------------------------------------------------------------------------
-// Vídeo: quadro YUV 4:2:0 da CPU -> textura (a GPU converte para RGB)
+// Eventos: teclado, controle e janela
+// ---------------------------------------------------------------------------
+static u64 botao_da_tecla(const SDL_KeyboardEvent *k) {
+    switch (k->key) {
+        case SDLK_RETURN: case SDLK_KP_ENTER: return HidNpadButton_A;
+        case SDLK_ESCAPE: return HidNpadButton_B;
+        case SDLK_UP:     return HidNpadButton_AnyUp;
+        case SDLK_DOWN:   return HidNpadButton_AnyDown;
+        case SDLK_LEFT:   return HidNpadButton_AnyLeft;
+        case SDLK_RIGHT:  return HidNpadButton_AnyRight;
+        case SDLK_F5:     return HidNpadButton_Minus;
+        case SDLK_F10:    return HidNpadButton_Plus;
+        default: break;
+    }
+    if (g_digitando)
+        return 0;
+    switch (k->key) {
+        case SDLK_X: return HidNpadButton_X;
+        case SDLK_Y: return HidNpadButton_Y;
+        case SDLK_Q: return HidNpadButton_L;
+        case SDLK_E: return HidNpadButton_R;
+        case SDLK_TAB: return (k->mod & SDL_KMOD_SHIFT) ? HidNpadButton_L : HidNpadButton_R;
+        default: return 0;
+    }
+}
+
+static void entrada(UiEntrada e) {
+    g_no_controle = e == UI_CONTROLE;
+    ui_definir_entrada(e);
+}
+
+static void apagar_letra(void) { // o último caractere UTF-8
+    size_t n = strlen(g_texto);
+    while (n > 0 && (g_texto[--n] & 0xC0) == 0x80) {}
+    g_texto[n] = 0;
+}
+
+static void tratar_tecla(const SDL_KeyboardEvent *k) {
+    if (!k->down) {
+        // Com Shift solto antes, Tab não acharia o mesmo botão: solta os dois
+        g_teclas &= ~(k->key == SDLK_TAB ? (u64)(HidNpadButton_L | HidNpadButton_R) : botao_da_tecla(k));
+        return;
+    }
+    entrada(UI_TECLADO);
+    if (g_digitando && k->key == SDLK_BACKSPACE)
+        apagar_letra();
+    if (k->repeat)
+        return;
+    if (k->key == SDLK_F11) {
+        janela_tela_cheia(!(SDL_GetWindowFlags(g_janela) & SDL_WINDOW_FULLSCREEN));
+        return;
+    }
+    if (g_modo == M_VIDEO && k->key == SDLK_ESCAPE)
+        g_menu = true;
+    u64 b = botao_da_tecla(k);
+    g_teclas |= b;
+    g_teclas_novas |= b;
+}
+
+static bool foco(void) { return !g_fechada && SDL_GetKeyboardFocus() == g_janela; }
+
+// Lê tudo o que chegou. Chamada a cada 1 ms durante o jogo.
+static void bombear(void) {
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+        if (ev.type >= SDL_EVENT_WINDOW_FIRST && ev.type <= SDL_EVENT_WINDOW_LAST)
+            g_redesenhar = true; // mudou de tamanho, foi descoberta...
+        switch (ev.type) {
+            case SDL_EVENT_QUIT:
+                if (!g_fechada)
+                    LOG("janela: fechada pelo usuario");
+                g_fechada = true;
+                SDL_HideWindow(g_janela); // o app ainda vai encerrar a sessão no Xbox
+                break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST: // as teclas soltas fora daqui não chegam
+                g_teclas = 0;
+                break;
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_KEY_UP:
+                tratar_tecla(&ev.key);
+                break;
+            case SDL_EVENT_TEXT_INPUT:
+                if (g_digitando && strlen(g_texto) + strlen(ev.text.text) < sizeof g_texto)
+                    strcat(g_texto, ev.text.text);
+                break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                if (foco())
+                    entrada(UI_CONTROLE);
+                break;
+            case SDL_EVENT_GAMEPAD_ADDED:
+                controle_evento(&ev);
+                entrada(UI_CONTROLE);
+                break;
+            case SDL_EVENT_GAMEPAD_REMOVED:
+                controle_evento(&ev);
+                entrada(SDL_HasGamepad() ? UI_CONTROLE : UI_TECLADO);
+                break;
+            default: break;
+        }
+    }
+    bool f = foco();
+    controle_reservar(f);
+    controle_atualizar(f);
+    u64 b = controle_botoes();
+    g_teclas_novas |= b & ~g_antes; // apertos do controle também não se perdem entre leituras
+    g_antes = b;
+}
+
+void padUpdate(PadState *pad) {
+    bombear();
+    pad->segurados = g_teclas | controle_botoes();
+    pad->apertados = g_teclas_novas;
+    g_teclas_novas = 0;
+}
+
+bool janela_pediu_menu(void) {
+    bool m = g_menu;
+    g_menu = false;
+    return m;
+}
+
+void janela_digitar(bool sim, const char *inicial) {
+    g_digitando = sim;
+    if (sim) {
+        size_t n = SDL_strlcpy(g_texto, inicial ? inicial : "", sizeof g_texto);
+        if (n >= sizeof g_texto)
+            apagar_letra();
+        // A letra que abriu a busca ainda vai virar texto: descarta antes de ligar
+        SDL_PumpEvents();
+        SDL_FlushEvent(SDL_EVENT_TEXT_INPUT);
+        SDL_StartTextInput(g_janela);
+    } else {
+        SDL_StopTextInput(g_janela);
+    }
+}
+
+const char *janela_texto(void) { return g_texto; }
+
+// ---------------------------------------------------------------------------
+// Telas do app (ui/tela.h)
+// ---------------------------------------------------------------------------
+// Imagem inteira na janela, sem distorcer (faixas pretas se a proporção for outra)
+static void desenhar_ajustado(SDL_Texture *t, int l, int a) {
+    int jl, ja;
+    SDL_GetRenderOutputSize(g_render, &jl, &ja);
+    float e = SDL_min((float)jl / l, (float)ja / a);
+    SDL_FRect r = {(jl - l * e) / 2, (ja - a * e) / 2, l * e, a * e};
+    SDL_RenderTexture(g_render, t, NULL, &r);
+}
+
+static void limpar(void) {
+    SDL_SetRenderDrawColor(g_render, 0, 0, 0, 255);
+    SDL_RenderClear(g_render);
+}
+
+bool ui_iniciar(void) {
+    if (!g_render)
+        return false;
+    SDL_ShowCursor();
+    g_modo = M_UI;
+    return true;
+}
+void ui_encerrar(void) {
+    if (g_modo == M_UI)
+        g_modo = M_NADA;
+}
+bool ui_ativa(void) { return g_modo == M_UI; }
+
+void ui_desenhar(void) {
+    if (g_modo != M_UI)
+        return;
+    double falta = g_desenhou + QUADRO_UI_S - relogio_s();
+    if (falta > 0)
+        SDL_DelayPrecise((Uint64)(falta * 1e9));
+    g_desenhou = relogio_s();
+    if (g_fechada)
+        return;
+    void *px;
+    int passo;
+    if (SDL_LockTexture(g_tex_ui, NULL, &px, &passo)) {
+        ui_renderizar(px, passo / 4, relogio_s() - g_t0);
+        SDL_UnlockTexture(g_tex_ui);
+    }
+    limpar();
+    desenhar_ajustado(g_tex_ui, UI_LARGURA, UI_ALTURA);
+    SDL_RenderPresent(g_render);
+}
+
+// ---------------------------------------------------------------------------
+// Vídeo (media/video_tela.h): quadro YUV 4:2:0 -> textura (a GPU converte para RGB)
 // ---------------------------------------------------------------------------
 static bool enviar_quadro(const AVFrame *q) {
-    if (q->format != AV_PIX_FMT_YUV420P && q->format != AV_PIX_FMT_YUVJ420P) {
+    bool nv12 = q->format == AV_PIX_FMT_NV12; // decodificado pela placa de vídeo
+    if (!nv12 && q->format != AV_PIX_FMT_YUV420P && q->format != AV_PIX_FMT_YUVJ420P) {
+        snprintf(g_erro_video, sizeof g_erro_video, "Formato de video nao suportado: %s",
+                 av_get_pix_fmt_name(q->format));
         static bool avisou;
         if (!avisou)
-            LOG("janela: formato de video nao suportado: %s", av_get_pix_fmt_name(q->format));
+            LOG("janela: %s", g_erro_video);
         avisou = true;
         return false;
     }
@@ -114,11 +348,13 @@ static bool enviar_quadro(const AVFrame *q) {
     bool bt601 = q->colorspace == AVCOL_SPC_SMPTE170M || q->colorspace == AVCOL_SPC_BT470BG;
     SDL_Colorspace cores = bt601 ? (cheia ? SDL_COLORSPACE_JPEG : SDL_COLORSPACE_BT601_LIMITED)
                                  : (cheia ? SDL_COLORSPACE_BT709_FULL : SDL_COLORSPACE_BT709_LIMITED);
-    if (!g_tex_video || g_vid_l != q->width || g_vid_a != q->height || g_vid_cores != cores) {
+    SDL_PixelFormat formato = nv12 ? SDL_PIXELFORMAT_NV12 : SDL_PIXELFORMAT_IYUV;
+    if (!g_tex_video || g_vid_l != q->width || g_vid_a != q->height || g_vid_cores != cores ||
+        g_vid_formato != formato) {
         SDL_DestroyTexture(g_tex_video);
         g_tem_imagem = false;
         SDL_PropertiesID p = SDL_CreateProperties();
-        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_IYUV);
+        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, formato);
         SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_STREAMING);
         SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, q->width);
         SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, q->height);
@@ -129,233 +365,112 @@ static bool enviar_quadro(const AVFrame *q) {
             LOG("janela: textura de video %dx%d falhou: %s", q->width, q->height, SDL_GetError());
             return false;
         }
+        SDL_SetTextureBlendMode(g_tex_video, SDL_BLENDMODE_NONE);
         g_vid_l = q->width;
         g_vid_a = q->height;
         g_vid_cores = cores;
+        g_vid_formato = formato;
         LOG("janela: video %dx%d, %s, faixa %s", q->width, q->height, bt601 ? "BT.601" : "BT.709",
             cheia ? "cheia" : "limitada");
     }
+    if (nv12)
+        return SDL_UpdateNVTexture(g_tex_video, NULL, q->data[0], q->linesize[0], q->data[1], q->linesize[1]);
     return SDL_UpdateYUVTexture(g_tex_video, NULL, q->data[0], q->linesize[0], q->data[1], q->linesize[1],
                                 q->data[2], q->linesize[2]);
 }
 
-// Passa um quadro novo para a textura. Devolve quando ele chegou (0 = não havia).
-static double pegar_video(void) {
+// Atraso do quadro completo até a troca de imagem: uma linha no log a cada 10 s no
+// primeiro minuto e depois a cada 60 s
+static void anotar_atraso(double chegou) {
+    static double soma, maximo, desde, inicio;
+    static int n;
+    double agora = relogio_s(), ms = (agora - chegou) * 1000;
+    if (agora - desde > 90 || desde == 0) { // vídeo novo
+        soma = maximo = 0;
+        n = 0;
+        inicio = desde = agora;
+    }
+    soma += ms;
+    n++;
+    if (ms > maximo)
+        maximo = ms;
+    if (agora - desde >= (agora - inicio < 60 ? 10 : 60)) {
+        LOG("janela: %.0f quadros/s na tela, atraso %.1f ms (max %.1f)", n / (agora - desde), soma / n, maximo);
+        soma = maximo = 0;
+        n = 0;
+        desde = agora;
+    }
+}
+
+bool video_tela_iniciar(void) {
+    g_modo = M_VIDEO;
+    g_tem_imagem = g_sobre_visivel = false;
+    g_redesenhar = true;
+    g_menu = false;
+    g_erro_video[0] = 0;
+    return true;
+}
+void video_tela_definir_tamanho(int largura, int altura) { (void)largura; (void)altura; } // a janela se ajusta
+void video_tela_encerrar(void) {
+    if (g_modo == M_VIDEO)
+        g_modo = M_NADA;
+    SDL_ShowCursor();
+}
+bool video_tela_ativa(void) { return g_modo == M_VIDEO; }
+const char *video_tela_erro(void) { return g_erro_video; }
+
+bool janela_esperar_quadro(double minimo, double ate) {
+    for (;;) {
+        bombear();
+        if (decod_tem_quadro())
+            return true;
+        double agora = relogio_s();
+        if (agora >= ate || g_fechada || g_redesenhar || g_menu || (agora >= minimo && controle_mudou()))
+            return false;
+        SDL_DelayNS(1000000);
+    }
+}
+
+// Só redesenha quando há quadro novo, o texto por cima mudou ou a janela pediu.
+// Redesenhando sempre, o quadro que chegasse esperaria a vez de uma imagem repetida.
+long long video_tela_desenhar(AVFrame *q) {
+    long long pts = -1;
     double chegou = 0;
-    AVFrame *q = decod_pegar_quadro();
     if (q) {
-        if (enviar_quadro(q)) {
+        if (!g_fechada && enviar_quadro(q)) {
+            pts = q->pts;
             chegou = (double)q->pkt_dts / 1e9;
             g_tem_imagem = true;
-            atomic_fetch_add(&g_exibidos, 1);
-            pthread_mutex_lock(&g_trava);
-            if (g_num_meta < INPUT_MAX_METADADOS) // tempos: preenchidos por quem envia
-                g_meta[g_num_meta++] = (MetadadoQuadro){.chave = (uint32_t)q->pts};
-            pthread_mutex_unlock(&g_trava);
         }
         decod_liberar_quadro(q);
     }
-    return chegou;
-}
-
-static void anotar_atraso(double chegou) {
-    double ms = (relogio_s() - chegou) * 1000;
-    pthread_mutex_lock(&g_trava);
-    g_atraso_soma += ms;
-    g_atraso_n++;
-    if (ms > g_atraso_max)
-        g_atraso_max = ms;
-    pthread_mutex_unlock(&g_trava);
-}
-
-// Imagem inteira na janela, sem distorcer (faixas pretas se a proporção for outra)
-static void desenhar_ajustado(SDL_Texture *t, int l, int a) {
-    int jl, ja;
-    SDL_GetRenderOutputSize(g_render, &jl, &ja);
-    float e = SDL_min((float)jl / l, (float)ja / a);
-    SDL_FRect r = {(jl - l * e) / 2, (ja - a * e) / 2, l * e, a * e};
-    SDL_RenderTexture(g_render, t, NULL, &r);
-}
-
-static void desenhar_tela(void) {
-    void *px;
-    int passo;
-    if (!SDL_LockTexture(g_tex_ui, NULL, &px, &passo))
-        return;
-    pthread_mutex_lock(&g_trava);
-    ui_definir_controle(g_no_controle);
-    ui_renderizar(px, passo / 4, relogio_s());
-    pthread_mutex_unlock(&g_trava);
-    SDL_UnlockTexture(g_tex_ui);
-    desenhar_ajustado(g_tex_ui, UI_LARGURA, UI_ALTURA);
-}
-
-// ---------------------------------------------------------------------------
-// Laço da thread principal
-// ---------------------------------------------------------------------------
-static void tratar_tecla(const SDL_KeyboardEvent *k) {
-    if (k->repeat && k->key != SDLK_UP && k->key != SDLK_DOWN)
-        return;
-    switch (k->key) {
-        case SDLK_F11: SDL_SetWindowFullscreen(g_janela, !(SDL_GetWindowFlags(g_janela) & SDL_WINDOW_FULLSCREEN)); break;
-        case SDLK_RETURN: case SDLK_KP_ENTER: atomic_store(&g_tecla, TECLA_OK); break;
-        case SDLK_ESCAPE: atomic_store(&g_tecla, TECLA_VOLTAR); break;
-        case SDLK_UP:     atomic_store(&g_tecla, TECLA_CIMA); break;
-        case SDLK_DOWN:   atomic_store(&g_tecla, TECLA_BAIXO); break;
-        case SDLK_F5:     atomic_store(&g_tecla, TECLA_ATUALIZAR); break;
-        case SDLK_DELETE: atomic_store(&g_tecla, TECLA_SAIR_CONTA); break;
-        default: break;
-    }
-}
-
-// Nas telas do app o controle também navega: A, B, X, Y e direcional
-static void tratar_botao(SDL_GamepadButton b) {
-    if (atomic_load(&g_video))
-        return; // no jogo os botões são do Xbox (controle.c)
-    switch (b) {
-        case SDL_GAMEPAD_BUTTON_SOUTH:     atomic_store(&g_tecla, TECLA_OK); break;
-        case SDL_GAMEPAD_BUTTON_EAST:      atomic_store(&g_tecla, TECLA_VOLTAR); break;
-        case SDL_GAMEPAD_BUTTON_WEST:      atomic_store(&g_tecla, TECLA_ATUALIZAR); break;
-        case SDL_GAMEPAD_BUTTON_NORTH:     atomic_store(&g_tecla, TECLA_SAIR_CONTA); break; // pede confirmação
-        case SDL_GAMEPAD_BUTTON_DPAD_UP:   atomic_store(&g_tecla, TECLA_CIMA); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: atomic_store(&g_tecla, TECLA_BAIXO); break;
-        default: break;
-    }
-}
-
-void janela_rodar(void) {
-    bool escondida = false, redesenhar = true;
-    double desenhou = 0;
-    while (!atomic_load(&g_acabou)) {
-        SDL_Event ev;
-        while (SDL_PollEvent(&ev)) {
-            if (ev.type >= SDL_EVENT_WINDOW_FIRST && ev.type <= SDL_EVENT_WINDOW_LAST)
-                redesenhar = true; // mudou de tamanho, foi descoberta...
-            if (ev.type == SDL_EVENT_QUIT)
-                atomic_store(&g_saindo, true);
-            else if (ev.type == SDL_EVENT_KEY_DOWN) {
-                g_no_controle = false;
-                tratar_tecla(&ev.key);
-            } else if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
-                g_no_controle = true;
-                tratar_botao(ev.gbutton.button);
-            } else {
-                controle_evento(&ev);
-                if (ev.type == SDL_EVENT_GAMEPAD_ADDED)
-                    g_no_controle = true;
-                else if (ev.type == SDL_EVENT_GAMEPAD_REMOVED)
-                    g_no_controle = SDL_HasGamepad();
-            }
+    if (g_fechada)
+        return pts;
+    if (sobre_mudou()) {
+        void *px;
+        int passo;
+        g_sobre_visivel = sobre_visivel();
+        if (SDL_LockTexture(g_tex_sobre, NULL, &px, &passo)) {
+            sobre_renderizar(px, passo / 4);
+            SDL_UnlockTexture(g_tex_sobre);
         }
-        // Também com a janela já fechada, para os motores pararem
-        bool foco = !atomic_load(&g_saindo) && SDL_GetKeyboardFocus() == g_janela;
-        controle_reservar(foco);
-        controle_quadro(atomic_load(&g_video) && foco);
-        if (atomic_load(&g_saindo)) { // o fluxo ainda vai encerrar a sessão no Xbox
-            if (!escondida)
-                SDL_HideWindow(g_janela);
-            escondida = true;
-            SDL_Delay(20);
-            continue;
-        }
-        double inicio = relogio_s(), chegou = 0;
-        bool video = atomic_load(&g_video);
-        if (video)
-            chegou = pegar_video();
-        else
-            g_tem_imagem = false;
-        // No jogo, só redesenha quando há quadro novo. Redesenhando sempre, o quadro que
-        // chegava ainda esperava a vez atrás de uma imagem repetida; assim vai direto
-        // para a tela, e o controle é lido a cada 2 ms, não uma vez por atualização.
-        if (video && g_tem_imagem && chegou == 0 && !redesenhar && inicio - desenhou < 0.25) {
-            SDL_DelayNS(2000000);
-            continue;
-        }
-        redesenhar = false;
-        desenhou = inicio;
-        SDL_SetRenderDrawColor(g_render, 0, 0, 0, 255);
-        SDL_RenderClear(g_render);
-        if (video && g_tem_imagem)
-            desenhar_ajustado(g_tex_video, g_vid_l, g_vid_a);
-        else
-            desenhar_tela();
-        SDL_RenderPresent(g_render);
-        if (chegou > 0)
-            anotar_atraso(chegou);
-        // Sem vsync (janela coberta ou minimizada) o laço não pode girar solto
-        double gasto = relogio_s() - inicio;
-        if (gasto < 0.002)
-            SDL_DelayNS((Uint64)((0.002 - gasto) * 1e9));
+        g_redesenhar = true;
     }
-}
-
-// ---------------------------------------------------------------------------
-// Qualquer thread
-// ---------------------------------------------------------------------------
-void janela_fechar(void) { atomic_store(&g_acabou, true); }
-bool janela_saindo(void) { return atomic_load(&g_saindo); }
-Tecla janela_tecla(void) { return (Tecla)atomic_exchange(&g_tecla, TECLA_NENHUMA); }
-
-Tecla janela_esperar(double s) {
-    double fim = relogio_s() + s;
-    while (!janela_saindo()) {
-        Tecla t = janela_tecla();
-        if (t != TECLA_NENHUMA || relogio_s() >= fim)
-            return t;
-        double resta = fim - relogio_s();
-        if (resta > 0)
-            SDL_DelayPrecise((Uint64)((resta < 0.01 ? resta : 0.01) * 1e9));
-    }
-    return TECLA_NENHUMA;
-}
-
-void janela_abrir_endereco(const char *url) {
-    if (strncmp(url, "https://", 8) || !SDL_OpenURL(url))
-        LOG("janela: nao foi possivel abrir o navegador");
-}
-
-void janela_mostrar_video(bool sim) {
-    pthread_mutex_lock(&g_trava);
-    g_num_meta = 0;
-    pthread_mutex_unlock(&g_trava);
-    atomic_store(&g_exibidos, 0);
-    atomic_store(&g_video, sim);
-}
-
-int janela_metadados(MetadadoQuadro *saida, int max) {
-    pthread_mutex_lock(&g_trava);
-    int n = g_num_meta < max ? g_num_meta : max;
-    memcpy(saida, g_meta, sizeof *saida * (size_t)n);
-    g_num_meta = 0;
-    pthread_mutex_unlock(&g_trava);
-    return n;
-}
-
-void janela_atraso(double *medio, double *maximo) {
-    pthread_mutex_lock(&g_trava);
-    *medio = g_atraso_n ? g_atraso_soma / g_atraso_n : 0;
-    *maximo = g_atraso_max;
-    g_atraso_soma = g_atraso_max = 0;
-    g_atraso_n = 0;
-    pthread_mutex_unlock(&g_trava);
-}
-
-unsigned long janela_quadros_exibidos(void) { return atomic_load(&g_exibidos); }
-
-#define COM_TRAVA(chamada) do { \
-    pthread_mutex_lock(&g_trava); chamada; pthread_mutex_unlock(&g_trava); } while (0)
-
-void tela_conta(const char *gamertag) { COM_TRAVA(ui_definir_conta(gamertag)); }
-void tela_status(const char *titulo, const char *status, const char *detalhe, const char *rodape) {
-    COM_TRAVA(ui_status(titulo, status, detalhe, rodape));
-}
-void tela_codigo(const char *aviso, const char *endereco, const char *codigo, const char *status, const char *rodape) {
-    COM_TRAVA(ui_codigo(aviso, endereco, codigo, status, rodape));
-}
-void tela_mensagem(UiTipo tipo, const char *titulo, const char *detalhe, const char *rodape) {
-    COM_TRAVA(ui_mensagem(tipo, titulo, detalhe, rodape));
-}
-void tela_lista(const char *titulo, const char *subtitulo, const UiItem *itens, int total, int selecionado,
-                const char *mensagem, const char *rodape) {
-    COM_TRAVA(ui_lista(titulo, subtitulo, itens, total, selecionado, mensagem, rodape));
+    if (pts < 0 && !g_redesenhar && relogio_s() - g_desenhou < 0.25)
+        return -1;
+    g_redesenhar = false;
+    g_desenhou = relogio_s();
+    if (SDL_GetWindowFlags(g_janela) & SDL_WINDOW_FULLSCREEN)
+        SDL_HideCursor();
+    else
+        SDL_ShowCursor();
+    limpar();
+    if (g_tem_imagem)
+        desenhar_ajustado(g_tex_video, g_vid_l, g_vid_a);
+    if (g_sobre_visivel)
+        desenhar_ajustado(g_tex_sobre, UI_LARGURA, UI_ALTURA);
+    SDL_RenderPresent(g_render);
+    if (chegou > 0)
+        anotar_atraso(chegou);
+    return pts;
 }

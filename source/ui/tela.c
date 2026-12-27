@@ -510,6 +510,7 @@ void ui_definir_abas(int ativa) {
 }
 
 static void botao(int cx, int cy, const char *nome);
+static const char *nome_na_entrada(const char *nome);
 
 // "Consoles  Nuvem  Configurações  Perfil" no centro do cabeçalho, entre os
 // botões L e R (v0.16.1: quatro abas)
@@ -522,7 +523,7 @@ static void abas(void) {
         total += w[i] + (i ? espaco : 0);
     }
     int x = UI_LARGURA / 2 - total / 2;
-    botao(x - 36, y + 13, "L");
+    botao(x - 36, y + 13, nome_na_entrada("L"));
     for (int i = 0; i < UI_ABAS; i++) {
         bool ativa = i == g_aba;
         texto(x, y, tam, ativa ? COR_TEXTO : COR_TEXTO3, nomes[i], 0);
@@ -530,7 +531,7 @@ static void abas(void) {
             retangulo(x, y + 36, w[i], 4, 2, COR_VERDE);
         x += w[i] + espaco;
     }
-    botao(x - espaco + 36, y + 13, "R");
+    botao(x - espaco + 36, y + 13, nome_na_entrada("R"));
 }
 
 static void cabecalho(void) {
@@ -562,24 +563,29 @@ static void cabecalho(void) {
 // L e R no formato dos botões de ombro do Joy-Con: o canto de fora, em cima,
 // bem arredondado (a curva do botão); os outros quase retos
 static bool ombro(const char *nome) {
-    return !strcmp(nome, "L") || !strcmp(nome, "R") || !strcmp(nome, "ZL") || !strcmp(nome, "ZR");
+    return !strcmp(nome, "L") || !strcmp(nome, "R") || !strcmp(nome, "ZL") || !strcmp(nome, "ZR") ||
+           !strcmp(nome, "LB") || !strcmp(nome, "RB");
 }
 
-// Tecla do teclado (versão de Linux): nome com mais de uma letra, como "Enter"
-static bool tecla(const char *nome) {
-    return nome[0] && nome[1] && !ombro(nome);
-}
+static UiEntrada g_entrada = UI_SWITCH;
 
-static bool g_controle;
+void ui_definir_entrada(UiEntrada e) { g_entrada = e; }
 
-void ui_definir_controle(bool sim) { g_controle = sim; }
-
-static const char *botao_da_tecla(const char *nome) {
-    static const char *const pares[][2] = {{"Enter", "A"}, {"Esc", "B"}, {"F5", "X"}, {"Del", "Y"}};
-    for (size_t i = 0; g_controle && i < sizeof pares / sizeof *pares; i++)
-        if (!strcmp(nome, pares[i][0]))
-            return pares[i][1];
+// Linux: o nome da tecla ou do botão do controle do Xbox que faz o mesmo
+static const char *nome_na_entrada(const char *nome) {
+    static const char *const nomes[][3] = { // Switch, teclado, controle do Xbox
+        {"A", "Enter", "A"}, {"B", "Esc", "B"}, {"+", "F10", "Menu"}, {"-", "F5", "View"},
+        {"L", "Q", "LB"}, {"R", "E", "RB"},
+    };
+    for (size_t i = 0; g_entrada != UI_SWITCH && i < sizeof nomes / sizeof *nomes; i++)
+        if (!strcmp(nome, nomes[i][0]))
+            return nomes[i][g_entrada];
     return nome;
+}
+
+// Retângulo no lugar do círculo: teclas do teclado e os botões Menu e View
+static bool tecla(const char *nome) {
+    return nome[0] && !ombro(nome) && (nome[1] || g_entrada == UI_TECLADO);
 }
 
 static int largura_botao(const char *nome) {
@@ -642,7 +648,7 @@ static void rodape_em(const char *r, int x_direita, int y) {
         if (!igual)
             continue;
         *igual = '\0';
-        const char *rotulo = igual + 1, *nome = botao_da_tecla(partes[i]);
+        const char *rotulo = igual + 1, *nome = nome_na_entrada(partes[i]);
         int w = largura(22, rotulo), meio = largura_botao(nome) / 2;
         texto(x - w, y, 22, COR_TEXTO2, rotulo, 0);
         botao(x - w - 11 - meio, y + 14, nome);
@@ -723,7 +729,8 @@ void ui_ajustes_cartao(uint32_t *pixels, int passo, const UiAjustes *a) {
 // Aba Configurações (v0.16.1): como a lista de consoles, uma linha por ajuste
 static void tela_ajustes(void) {
     const UiAjustes *a = &g_t.ajustes;
-    const int x = 120, w = UI_LARGURA - 240, h = 70, gap = 12;
+    const int x = 120, w = UI_LARGURA - 240;
+    const int h = a->total > 4 ? 54 : 70, gap = a->total > 4 ? 9 : 12; // no Linux são seis linhas
     texto(x, 104, 40, COR_TEXTO, a->titulo, 0);
     if (a->subtitulo[0])
         texto(x, 160, 22, COR_TEXTO2, a->subtitulo, 0);
@@ -736,12 +743,12 @@ static void tela_ajustes(void) {
         } else {
             retangulo(x, y, w, h, 12, COR_CARTAO);
         }
-        texto(x + 32, y + 19, 26, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].nome, 0);
+        texto(x + 32, y + h / 2 - 16, 26, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].nome, 0);
         int vx = x + w - 40;
         int vw = largura(24, a->itens[i].valor);
         if (sel)
             seta(vx, y + h / 2, 8, false, COR_VERDE);
-        texto(vx - 18, y + 20, 24, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].valor, 2);
+        texto(vx - 18, y + h / 2 - 15, 24, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].valor, 2);
         if (sel)
             seta(vx - 18 - vw - 22, y + h / 2, 8, true, COR_VERDE);
         y += h + gap;
@@ -1086,6 +1093,14 @@ void ui_menu_video(uint32_t *pixels, int passo, const char *titulo, const char *
 }
 
 // Número com vírgula decimal ("5,4")
+void ui_aviso_video(uint32_t *pixels, int passo, int y, const char *t) {
+    g_px = pixels;
+    g_passo = passo;
+    int w = largura(20, t) + 40;
+    retangulo(UI_LARGURA / 2 - w / 2, y, w, 40, 20, COR_ESCURO);
+    texto(UI_LARGURA / 2, y + 8, 20, COR_TEXTO, t, 1);
+}
+
 static void num(char *buf, size_t tam, const char *fmt, double v) {
     snprintf(buf, tam, fmt, v);
     for (char *p = buf; *p; p++)
@@ -1173,7 +1188,7 @@ void ui_estatisticas_video(uint32_t *pixels, int passo, const UiEstatisticas *e)
     // Decodificação
     num(a, sizeof a, "%.1f ms", e->decod_ms);
     num(b, sizeof b, "%.1f", e->decod_ms_max);
-    snprintf(buf, sizeof buf, "%s · máx %s · %s", a, b, e->hardware ? "NVDEC" : "CPU");
+    snprintf(buf, sizeof buf, "%s · máx %s · %s", a, b, e->hardware ? (g_entrada == UI_SWITCH ? "NVDEC" : "placa") : "CPU");
     linha_est(lx, ly, lw, "Decodificação", buf,
               e->decod_ms < 12 ? COR_VERDE : e->decod_ms < 16.7f ? COR_AVISO : COR_ERRO);
     ly += 32;
@@ -1210,7 +1225,10 @@ void ui_estatisticas_video(uint32_t *pixels, int passo, const UiEstatisticas *e)
     ly += 36;
 
     preencher(x + pad, ly, w - 2 * pad, 1, COR_LINHA);
-    texto(x + w / 2, ly + 10, 16, COR_TEXTO3, "Segure + e − por 1 s para o menu", 1);
+    texto(x + w / 2, ly + 10, 16, COR_TEXTO3,
+          g_entrada == UI_SWITCH    ? "Segure + e − por 1 s para o menu"
+          : g_entrada == UI_TECLADO ? "Esc abre o menu"
+                                    : "Segure View + Menu por 1 s para o menu", 1);
 }
 
 void ui_renderizar(uint32_t *pixels, int passo, double t) {
@@ -1298,7 +1316,7 @@ void ui_desenhar(void) {
     ui_renderizar(px, (int)(passo / sizeof(uint32_t)), t);
     framebufferEnd(&g_fb);
 }
-#else
+#elif !defined(NX_LINUX) // no Linux estas ficam em linux/janela.c
 bool ui_iniciar(void) { return false; }
 void ui_encerrar(void) {}
 bool ui_ativa(void) { return false; }

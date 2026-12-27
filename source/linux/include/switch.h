@@ -1,8 +1,11 @@
 // NXStream - no Linux, o mínimo da libnx que os módulos compartilhados usam
 //
-// conexao.c e decodificador.c incluem <switch.h> só pelo relógio e pelo gerador
-// aleatório. Esta pasta entra nos includes apenas do Makefile.linux.
+// Relógio, gerador aleatório e o que source/main.c usa do sistema e do controle
+// (o resto está em janela.c e controle.c). Esta pasta entra nos includes apenas
+// do Makefile.linux.
 #pragma once
+#include <pthread.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -34,3 +37,34 @@ static inline void randomGet(void *dados, size_t tamanho) {
         tamanho -= parte;
     }
 }
+
+static inline void svcSleepThread(int64_t ns) {
+    struct timespec t = {ns / 1000000000, ns % 1000000000};
+    nanosleep(&t, NULL);
+}
+
+// As pilhas pequenas do Switch não bastam para a glibc com curl e OpenSSL
+#define NX_PILHA_MINIMA (1024 * 1024)
+#define pthread_attr_setstacksize(a, n) \
+    pthread_attr_setstacksize(a, (size_t)(n) < NX_PILHA_MINIMA ? (size_t)NX_PILHA_MINIMA : (size_t)(n))
+
+// Botões das telas. O A é o de baixo e o B o da direita, como no controle do Xbox;
+// o teclado também vira estes botões (janela.c). O jogo não usa isto: controle_ler()
+// lê o controle direto da SDL.
+enum {
+    HidNpadButton_A = 1 << 0, HidNpadButton_B = 1 << 1, HidNpadButton_X = 1 << 2, HidNpadButton_Y = 1 << 3,
+    HidNpadButton_L = 1 << 4, HidNpadButton_R = 1 << 5, HidNpadButton_ZR = 1 << 6,
+    HidNpadButton_Plus = 1 << 7, HidNpadButton_Minus = 1 << 8, // Menu e View
+    HidNpadButton_AnyUp = 1 << 9, HidNpadButton_AnyDown = 1 << 10,
+    HidNpadButton_AnyLeft = 1 << 11, HidNpadButton_AnyRight = 1 << 12,
+};
+typedef struct { u64 segurados, apertados; } PadState;
+void padUpdate(PadState *pad);
+static inline u64 padGetButtons(const PadState *pad) { return pad->segurados; }
+static inline u64 padGetButtonsDown(const PadState *pad) { return pad->apertados; }
+
+// Console de texto da libnx: aqui a interface gráfica sempre existe
+#define consoleInit(c)   ((void)(c))
+#define consoleExit(c)   ((void)(c))
+#define consoleUpdate(c) ((void)(c))
+#define consoleClear()   ((void)0)
