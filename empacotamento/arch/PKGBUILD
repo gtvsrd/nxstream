@@ -2,7 +2,7 @@
 # NXSTREAM_GIT troca a origem, por exemplo para testar uma cópia local:
 #   NXSTREAM_GIT="git+file:///caminho/do/nxstream#branch=minha-branch" makepkg
 pkgname=nxstream-git
-pkgver=0.19.1
+pkgver=0.19.2
 pkgrel=1
 pkgdesc='Xbox Remote Play and Xbox Cloud Gaming client'
 arch=('x86_64')

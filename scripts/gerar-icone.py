@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ícone do app no PC: fundo transparente, contorno na cor oposta (vermelho com borda verde e vice-versa) e pontas retas.
+"""Ícone do app no PC: fundo transparente, contorno fino e escuro na cor oposta (verde em volta do vermelho e vice-versa) e pontas retas.
 
 Gera assets/logo/NXStream-icone.svg e os PNG. Contra o serrilhado:
   - cada PNG é desenhado várias vezes maior e reduzido, com transição suave nas bordas;
@@ -14,13 +14,13 @@ import tempfile
 
 PASTA = "assets/logo/"
 VERMELHO, VERDE = "#F0353D", "#2BD46A"
-OPOSTA = {VERMELHO: VERDE, VERDE: VERMELHO}
+OPOSTA = {VERMELHO: "#0F6B34", VERDE: "#86141B"}  # borda: a outra cor, escura
 
 
 def desenho(z):
     u = z / 100
     pequeno = z <= 64
-    contorno = max(1, round(2.6 * u)) if pequeno else 2.6 * u
+    contorno = max(1, round(1.5 * u)) if pequeno else 1.5 * u
     anel = max(2, round(9.4 * u)) if pequeno else 9.4 * u
     barra = max(2, round(8 * u)) if pequeno else 8 * u
     raio = z / 2 - contorno - anel / 2 - (0 if pequeno else 1.1 * u)
