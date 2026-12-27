@@ -20,8 +20,9 @@ static void salvar(const char *nome) {
 }
 
 static void exemplo_ajustes(UiAjustes *a, int sel, const char *rodape) {
-    static const char *nomes[4] = {"Vibração", "Botões A/B e X/Y", "Zona morta dos analógicos", "Qualidade na TV"};
-    static const char *valores[4] = {"Forte", "Pela posição", "10%", "720p"};
+    static const char *nomes[5] = {"Vibração", "Botões A/B e X/Y", "Zona morta dos analógicos", "Qualidade na TV",
+                                    "Tamanho das capas"};
+    static const char *valores[5] = {"Forte", "Pela posição", "10%", "720p", "Médias"};
     static const char *ajuda[4] = {
         "Força da vibração do controle durante o jogo.", "",
         "Ignora movimentos pequenos dos analógicos. Aumente se o personagem andar ou a câmera girar sozinhos (drift).",
@@ -29,9 +30,9 @@ static void exemplo_ajustes(UiAjustes *a, int sel, const char *rodape) {
     memset(a, 0, sizeof *a);
     snprintf(a->titulo, sizeof a->titulo, "Configurações");
     snprintf(a->subtitulo, sizeof a->subtitulo, "Valem para o console e para a nuvem");
-    a->total = 4;
+    a->total = 5;
     a->selecionado = sel;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         snprintf(a->itens[i].nome, sizeof a->itens[i].nome, "%s", nomes[i]);
         snprintf(a->itens[i].valor, sizeof a->itens[i].valor, "%s", valores[i]);
     }
@@ -146,23 +147,28 @@ int main(int argc, char **argv) {
                                       "Avowed", "Back 4 Blood"};
         UiNuvem n;
         memset(&n, 0, sizeof n);
-        n.clip_topo = 100;
+        static const char *cats[] = {"Todos", "Adicionados recentemente", "Ação e aventura", "Tiro", "RPG", "Simulação",
+                                     "Plataforma", "Família e crianças", "Estratégia", "Corrida e voo", "Esportes",
+                                     "Luta", "Clássicos", "Outros"};
+        n.n_filtros = 14;
+        for (int i = 0; i < 14; i++) snprintf(n.filtros[i], sizeof n.filtros[i], "%s", cats[i]);
+        n.clip_topo = 136;
         n.clip_base = 592;
         snprintf(n.rotulos[0].texto, sizeof n.rotulos[0].texto, "Jogados recentemente");
-        n.rotulos[0].y = 100;
+        n.rotulos[0].y = 136;
         snprintf(n.rotulos[1].texto, sizeof n.rotulos[1].texto, "Todos os jogos (622)");
-        n.rotulos[1].y = 370;
+        n.rotulos[1].y = 404;
         n.n_rotulos = 2;
         for (int i = 0; i < 7; i++) {
             UiCartao *c = &n.cartoes[n.n_cartoes++];
-            c->x = 102 + i * 156; c->y = 136;
+            c->x = 102 + i * 156; c->y = 172;
             snprintf(c->nome, sizeof c->nome, "%s", nomes[i]);
             c->capa = i == 5 ? NULL : (i == 1 && real) ? real : capas[i % 8];
             c->selecionado = i == 1;
         }
         for (int i = 0; i < 7; i++) {
             UiCartao *c = &n.cartoes[n.n_cartoes++];
-            c->x = 102 + i * 156; c->y = 406;
+            c->x = 102 + i * 156; c->y = 440;
             snprintf(c->nome, sizeof c->nome, "%s", nomes[7 + i]);
             c->capa = i == 3 ? NULL : capas[(i + 3) % 8];
         }
@@ -172,6 +178,12 @@ int main(int argc, char **argv) {
         ui_nuvem(&n, "A=Jogar|X=Detalhes|Y=Buscar|-=Atualizar|+=Fechar");
         ui_definir_foto(foto);
         ui_renderizar(px, UI_LARGURA, 0); salvar("10_nuvem");
+        // A barra não cabe inteira: o escolhido e os vizinhos aparecem, nas três entradas
+        n.filtro_sel = 7; ui_nuvem(&n, "A=Jogar|X=Detalhes|Y=Buscar|B=Todos|-=Atualizar|+=Fechar");
+        ui_definir_entrada(UI_CONTROLE); ui_renderizar(px, UI_LARGURA, 0); salvar("17_nuvem_meio");
+        n.filtro_sel = 13; ui_nuvem(&n, "A=Jogar|X=Detalhes|Y=Buscar|B=Todos|-=Atualizar|+=Fechar");
+        ui_definir_entrada(UI_TECLADO); ui_renderizar(px, UI_LARGURA, 0); salvar("18_nuvem_fim");
+        ui_definir_entrada(UI_SWITCH);
         // Aba Configurações (v0.16.1)
         UiAjustes aj;
         exemplo_ajustes(&aj, 2, "A=Mudar|+=Fechar");

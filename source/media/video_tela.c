@@ -347,7 +347,7 @@ long long video_tela_desenhar(AVFrame *quadro) {
     bool com_sobre = sobre_visivel();
     bool sobre_atualizada = false;
     if (com_sobre && (sobre_mudou() || !g_sobre_pronta)) {
-        sobre_renderizar(g_px_sobre, SOBRE_LARGURA);
+        sobre_renderizar(g_px_sobre, SOBRE_LARGURA, SOBRE_LARGURA, SOBRE_ALTURA);
         dkMemBlockFlushCpuCache(g_bloco_sobre, 0, SOBRE_LARGURA * SOBRE_ALTURA * 4);
         g_sobre_pronta = true;
         sobre_atualizada = true;

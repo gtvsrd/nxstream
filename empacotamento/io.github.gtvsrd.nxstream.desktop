@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=NXStream
+GenericName=Xbox Remote Play
+Comment=Play your Xbox and Xbox Cloud Gaming on your PC
+Comment[pt_BR]=Jogue o seu Xbox e o Xbox Cloud Gaming no PC
+Exec=nxstream
+Icon=io.github.gtvsrd.nxstream
+Terminal=false
+Categories=Game;
+Keywords=xbox;remote play;xcloud;streaming;
+StartupWMClass=io.github.gtvsrd.nxstream

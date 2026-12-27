@@ -1,0 +1,104 @@
+# NXStream para Linux. O Makefile principal continua sendo o do Switch.
+#
+#   sh scripts/compilar-deps-linux.sh   uma vez: libdatachannel em deps/linux
+#   make -f Makefile.linux              gera ./nxstream-linux
+#   make -f Makefile.linux testar       conexão, vídeo, som, controle e o app inteiro, sem Xbox
+#   make -f Makefile.linux instalar     em $(DESTDIR)$(PREFIX) (padrão /usr/local)
+CC       ?= gcc
+CXX      ?= g++
+BUILD    := build-linux
+ALVO     := nxstream-linux
+VERSAO   := $(shell sed -n 's/^APP_VERSION := //p' Makefile)
+PACOTES  := sdl3 libavcodec libavutil libcurl openssl opus
+DEPS     := deps/linux
+PREFIX   ?= /usr/local
+
+COMUNS := source/api/xapi.c source/api/xapi_parse.c \
+          source/auth/auth.c source/auth/auth_parse.c source/auth/auth_store.c \
+          source/core/http.c source/core/log.c source/core/terminar.cpp \
+          source/input/pacote_input.c source/input/toque.c source/input/vibracao.c \
+          source/media/decodificador.c source/media/h264_info.c \
+          source/net/conexao.c source/net/montador.c source/net/rtc_comum.c \
+          source/core/ajustes.c source/linux/controle.c source/linux/sinal.c source/media/audio.c source/media/jitter.c \
+          third_party/cjson/cJSON.c
+APP    := source/main.c source/linux/inicio.c source/linux/janela.c source/ui/tela.c source/ui/sobreposicao.c \
+          source/ui/capas.c source/api/xnuvem.c source/api/xnuvem_parse.c source/net/rtc_diag.c
+
+obj = $(patsubst %,$(BUILD)/%.o,$(1))
+
+# source/linux/include tem o switch.h mínimo
+CPPFLAGS += -Isource/linux/include -Isource -Ithird_party/cjson -I$(DEPS)/include \
+            -D_GNU_SOURCE -DNX_LINUX -DTEM_LIBOPUS -DAPP_VERSION=\"$(VERSAO)\" $(shell pkg-config --cflags $(PACOTES)) -MMD -MP
+CFLAGS   ?= -O2 -g
+CFLAGS   += -Wall -pthread
+LIBS_RTC := $(addprefix $(DEPS)/lib/,libdatachannel.a libusrsctp.a libsrtp2.a libjuice.a)
+LDLIBS   += $(LIBS_RTC) $(shell pkg-config --libs $(PACOTES)) -lm -pthread
+
+# vírgula dentro de função do make
+, := ,
+
+.PHONY: all testar testar-controle testar-conexao testar-perda testar-app instalar clean
+all: $(ALVO)
+
+$(ALVO): $(call obj,$(COMUNS) $(APP)) $(LIBS_RTC)
+	$(CXX) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
+
+$(BUILD)/teste_%: $(call obj,$(COMUNS)) $(BUILD)/tests/linux/teste_%.c.o $(LIBS_RTC)
+	$(CXX) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
+
+# O app inteiro, com o que é da rede trocado por versões de mentira (teste_app.c)
+FALSOS := source/api/xapi.c source/api/xnuvem.c source/auth/auth.c source/core/http.c
+INTERCEPTA := ui_status ui_codigo ui_mensagem ui_lista ui_nuvem ui_ajustes ui_perfil ui_renderizar video_tela_iniciar sobre_limpar \
+              sobre_menu sobre_estatisticas sobre_ajustes SDL_GetKeyboardFocus SDL_OpenURL SDL_RenderPresent
+$(BUILD)/main-teste.o: source/main.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Dmain=nx_main -c -o $@ $<
+
+$(BUILD)/teste_app: $(call obj,$(filter-out $(FALSOS) source/main.c,$(COMUNS) $(APP))) $(BUILD)/main-teste.o \
+                    $(BUILD)/tests/linux/teste_app.c.o $(LIBS_RTC)
+	$(CXX) $(LDFLAGS) $(addprefix -Wl$(,)--wrap=,$(INTERCEPTA)) -o $@ $(filter %.o,$^) $(LDLIBS)
+
+$(BUILD)/%.c.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/%.cpp.o: %.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CFLAGS) -fno-rtti -fno-exceptions -c -o $@ $<
+
+# Vídeo de teste no formato do Xbox (H.264 Main, Annex B, sem quadros B)
+$(BUILD)/teste.h264:
+	@mkdir -p $(@D)
+	ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=60:d=3 -c:v libx264 -profile:v main \
+		-preset veryfast -tune zerolatency -g 60 -b:v 8M -pix_fmt yuv420p \
+		-bsf:v h264_metadata=aud=insert -f h264 $@
+
+.PRECIOUS: $(BUILD)/tests/linux/%.c.o
+
+# Cada teste é independente dos outros: "make -j4 testar" roda todos ao mesmo tempo
+testar: testar-controle testar-conexao testar-perda testar-app
+testar-controle: $(BUILD)/teste_controle
+	$(BUILD)/teste_controle
+testar-conexao: $(BUILD)/teste_conexao $(BUILD)/teste.h264
+	$(BUILD)/teste_conexao $(BUILD)/teste.h264
+testar-perda: $(BUILD)/teste_conexao $(BUILD)/teste.h264
+	$(BUILD)/teste_conexao $(BUILD)/teste.h264 perda
+testar-app: $(BUILD)/teste_app $(BUILD)/teste.h264
+	$(BUILD)/teste_app $(BUILD)/teste.h264
+
+# DESTDIR é usado pelos pacotes. O nome do .desktop é o app id da janela (janela.c):
+# é assim que o KDE e o GNOME acham o ícone no Wayland
+APP_ID := io.github.gtvsrd.nxstream
+instalar: $(ALVO)
+	install -Dm755 $(ALVO) $(DESTDIR)$(PREFIX)/bin/nxstream
+	install -Dm644 empacotamento/$(APP_ID).desktop $(DESTDIR)$(PREFIX)/share/applications/$(APP_ID).desktop
+	install -Dm644 assets/logo/NXStream-icone.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/$(APP_ID).svg
+	for t in 16 22 24 32 48 64 128 256; do \
+		install -Dm644 assets/logo/NXStream-icone-$$t.png \
+			$(DESTDIR)$(PREFIX)/share/icons/hicolor/$${t}x$$t/apps/$(APP_ID).png || exit 1; done
+	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/nxstream/LICENSE
+
+clean:
+	rm -rf $(BUILD) $(ALVO)
+
+-include $(shell find $(BUILD) -name '*.d' 2>/dev/null)

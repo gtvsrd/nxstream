@@ -35,7 +35,11 @@ static bool xapi_requisicao(const AuthStreaming *s, HttpMetodo metodo, const cha
         "Accept: application/json",
         "Content-Type: application/json",
         "X-Gssv-Client: " GSSV_CLIENTE,
+#ifdef __SWITCH__
         "X-MS-Device-Info: " NX_DEVICE_INFO,
+#else
+        g_1080p ? "X-MS-Device-Info: " NX_DEVICE_INFO_DE("windows") : "X-MS-Device-Info: " NX_DEVICE_INFO_DE("android"),
+#endif
         autorizacao,
         NULL,
     };

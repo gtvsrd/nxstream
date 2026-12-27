@@ -1,0 +1,37 @@
+# Pacote do NXStream para Arch Linux e CachyOS: makepkg -si nesta pasta
+# NXSTREAM_GIT troca a origem, por exemplo para testar uma cópia local:
+#   NXSTREAM_GIT="git+file:///caminho/do/nxstream#branch=minha-branch" makepkg
+pkgname=nxstream-git
+pkgver=0.19.4
+pkgrel=1
+pkgdesc='Xbox Remote Play and Xbox Cloud Gaming client'
+arch=('x86_64')
+url='https://github.com/gtvsrd/nxstream'
+license=('GPL-3.0-only')
+depends=('sdl3' 'ffmpeg' 'curl' 'openssl' 'opus' 'noto-fonts' 'hicolor-icon-theme' 'xdg-utils')
+makedepends=('git' 'python')
+provides=('nxstream')
+conflicts=('nxstream')
+source=("nxstream::${NXSTREAM_GIT:-git+$url.git}")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd nxstream
+    printf '%s.r%s.g%s' "$(sed -n 's/^APP_VERSION := //p' Makefile)" "$(git rev-list --count HEAD)" \
+        "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+    cd nxstream
+    sh scripts/compilar-deps-linux.sh # baixa e compila a libdatachannel no commit fixado pelo projeto
+}
+
+build() {
+    cd nxstream
+    make -f Makefile.linux
+}
+
+package() {
+    cd nxstream
+    make -f Makefile.linux DESTDIR="$pkgdir" PREFIX=/usr instalar
+}

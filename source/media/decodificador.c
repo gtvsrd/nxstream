@@ -24,6 +24,7 @@ typedef struct {
     size_t   tamanho;
     bool     chave;
     uint32_t rtp;     // timestamp RTP do quadro (volta no quadro decodificado, em pts)
+    u64      chegou;  // quando o quadro ficou completo (Linux: medida do atraso até a tela)
 } Item;
 
 static pthread_mutex_t g_trava = PTHREAD_MUTEX_INITIALIZER;
@@ -39,6 +40,37 @@ static AVCodecContext *g_ctx = NULL;
 static AVBufferRef *g_dispositivo = NULL;
 static AVPacket *g_pacote = NULL;
 static AVFrame *g_quadro = NULL;
+#ifndef __SWITCH__
+static AVFrame *g_da_placa = NULL;               // quadro na memória da placa de vídeo, antes da cópia
+static enum AVPixelFormat g_formato_placa = AV_PIX_FMT_NONE;
+static bool g_usar_placa = true;
+
+void decod_definir_placa(bool sim) { g_usar_placa = sim; }
+
+// Traz o quadro da placa para a memória comum (NV12): serve para qualquer marca de
+// placa e custa bem menos que decodificar pela CPU.
+static int receber_quadro(void) {
+    int rc = avcodec_receive_frame(g_ctx, g_da_placa);
+    if (rc < 0)
+        return rc;
+    if (g_da_placa->format != g_formato_placa) { // pela CPU
+        av_frame_move_ref(g_quadro, g_da_placa);
+        return 0;
+    }
+    rc = av_hwframe_transfer_data(g_quadro, g_da_placa, 0);
+    if (rc >= 0)
+        rc = av_frame_copy_props(g_quadro, g_da_placa);
+    av_frame_unref(g_da_placa);
+    if (rc < 0) {
+        av_frame_unref(g_quadro);
+        if (rc == AVERROR(EAGAIN)) // para quem chama, EAGAIN é "sem quadro": aqui é defeito
+            rc = AVERROR_EXTERNAL;
+    }
+    return rc;
+}
+#else
+static int receber_quadro(void) { return avcodec_receive_frame(g_ctx, g_quadro); }
+#endif
 
 // Janela para o tempo médio de decodificação
 #define JANELA 60
@@ -89,7 +121,7 @@ void decod_enviar(const uint8_t *dados, size_t tamanho, bool quadro_chave, uint3
     if (quadro_chave)
         g_esperando_chave = false;
     int pos = (g_inicio + g_quantos) % FILA_TAMANHO;
-    g_fila[pos] = (Item){copia, tamanho, quadro_chave, rtp};
+    g_fila[pos] = (Item){copia, tamanho, quadro_chave, rtp, armGetSystemTick()};
     g_quantos++;
     g_estado.fila = g_quantos;
     pthread_cond_signal(&g_tem_item);
@@ -138,10 +170,12 @@ static void esvaziar_prontos_trancado(void) {
 }
 
 static void entregar_para_tela(void) {
+#ifdef __SWITCH__
     if (g_quadro->format != AV_PIX_FMT_NVTEGRA) { // pela CPU: a tela só desenha os do NVDEC
         av_frame_unref(g_quadro);
         return;
     }
+#endif
     AVFrame *f = av_frame_alloc();
     if (!f) {
         av_frame_unref(g_quadro);
@@ -168,7 +202,7 @@ static void decodificar(Item *item) {
     int rc = avcodec_send_packet(g_ctx, g_pacote);
     int saidas = 0;
     if (rc >= 0) {
-        while ((rc = avcodec_receive_frame(g_ctx, g_quadro)) >= 0) {
+        while ((rc = receber_quadro()) >= 0) {
             saidas++;
             pthread_mutex_lock(&g_trava);
             g_estado.decodificados++;
@@ -181,6 +215,9 @@ static void decodificar(Item *item) {
             if (primeiro)
                 LOG("decod: primeiro quadro decodificado %dx%d (%s)", g_quadro->width, g_quadro->height,
                     nome ? nome : "?");
+#ifndef __SWITCH__
+            g_quadro->pkt_dts = (int64_t)item->chegou; // janela.c mede o atraso até a tela
+#endif
             entregar_para_tela();
         }
     }
@@ -229,6 +266,7 @@ static void *thread_decodificacao(void *arg) {
     return NULL;
 }
 
+#ifdef __SWITCH__
 static enum AVPixelFormat escolher_formato(AVCodecContext *ctx, const enum AVPixelFormat *formatos) {
     (void)ctx;
     for (const enum AVPixelFormat *f = formatos; *f != AV_PIX_FMT_NONE; f++)
@@ -238,6 +276,49 @@ static enum AVPixelFormat escolher_formato(AVCodecContext *ctx, const enum AVPix
         av_get_pix_fmt_name(formatos[0]) ? av_get_pix_fmt_name(formatos[0]) : "?");
     return formatos[0];
 }
+#else
+// Chamada de novo, sem o formato da placa, se ela recusar o vídeo: aí vai pela CPU
+static enum AVPixelFormat escolher_formato(AVCodecContext *ctx, const enum AVPixelFormat *formatos) {
+    for (const enum AVPixelFormat *f = formatos; *f != AV_PIX_FMT_NONE; f++)
+        if (*f == g_formato_placa)
+            return *f;
+    LOG("decod: a placa de video nao aceitou este video; decodificando pela CPU");
+    pthread_mutex_lock(&g_trava);
+    g_estado.hardware = false;
+    snprintf(g_estado.descricao, sizeof g_estado.descricao, "h264 (CPU)");
+    pthread_mutex_unlock(&g_trava);
+    return avcodec_default_get_format(ctx, formatos);
+}
+
+// NVIDIA (NVDEC), AMD e Intel (VA-API) e, por fim, o decodificador do Vulkan
+static const char *abrir_placa(const AVCodec *codec) {
+    static const enum AVHWDeviceType tipos[] = {AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_VAAPI, AV_HWDEVICE_TYPE_VULKAN};
+    const char *pedido = getenv("NXSTREAM_DECODIFICADOR"); // cuda, vaapi ou vulkan: para testes
+    g_formato_placa = AV_PIX_FMT_NONE;
+    if (!g_usar_placa)
+        return NULL;
+    int nivel = av_log_get_level();
+    av_log_set_level(AV_LOG_QUIET); // tentar uma placa que não existe não é erro
+    const char *nome = NULL;
+    for (size_t i = 0; !nome && i < sizeof tipos / sizeof *tipos; i++) {
+        const char *este = av_hwdevice_get_type_name(tipos[i]);
+        if (!este || (pedido && strcmp(pedido, este)))
+            continue;
+        for (int c = 0; !nome; c++) {
+            const AVCodecHWConfig *h = avcodec_get_hw_config(codec, c);
+            if (!h)
+                break;
+            if (h->device_type == tipos[i] && (h->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) &&
+                av_hwdevice_ctx_create(&g_dispositivo, tipos[i], NULL, NULL, 0) >= 0) {
+                g_formato_placa = h->pix_fmt;
+                nome = este;
+            }
+        }
+    }
+    av_log_set_level(nivel);
+    return nome;
+}
+#endif
 
 bool decod_iniciar(void) {
     decod_encerrar();
@@ -260,7 +341,9 @@ bool decod_iniciar(void) {
         return false;
     }
 
-    int rc = av_hwdevice_ctx_create(&g_dispositivo, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0);
+    int rc;
+#ifdef __SWITCH__
+    rc = av_hwdevice_ctx_create(&g_dispositivo, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0);
     if (rc < 0) {
         char texto[AV_ERROR_MAX_STRING_SIZE];
         av_strerror(rc, texto, sizeof texto);
@@ -270,13 +353,35 @@ bool decod_iniciar(void) {
         g_ctx->get_format = escolher_formato;
         g_estado.hardware = true;
     }
+#else
+    const char *placa = abrir_placa(codec);
+    g_da_placa = av_frame_alloc();
+    if (!g_da_placa) {
+        decod_encerrar();
+        return false;
+    }
+    if (placa) {
+        g_ctx->hw_device_ctx = av_buffer_ref(g_dispositivo);
+        g_ctx->get_format = escolher_formato;
+        g_estado.hardware = true;
+    } else if (g_usar_placa) {
+        LOG("decod: nenhuma placa de video disponivel para decodificar; usando a CPU");
+    }
+#endif
 
     // Quadros presos fora do decodificador: o que está na tela e o que espera por ela
     g_ctx->extra_hw_frames = PRONTOS_MAX + 2; // fila da tela + o que está na tela + folga
     // Streaming: entregar cada quadro assim que possível, sem acumular
     g_ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
     g_ctx->flags2 |= AV_CODEC_FLAG2_FAST;
+#ifdef __SWITCH__
     g_ctx->thread_count = 1;
+#else
+    // Linux, quando vai pela CPU: threads por fatia dividem o mesmo quadro e não
+    // somam atraso (as threads por quadro atrasariam um quadro por thread).
+    g_ctx->thread_type = FF_THREAD_SLICE;
+    g_ctx->thread_count = placa ? 1 : 4;
+#endif
 
     rc = avcodec_open2(g_ctx, codec, NULL);
     if (rc < 0) {
@@ -286,8 +391,11 @@ bool decod_iniciar(void) {
         decod_encerrar();
         return false;
     }
-    snprintf(g_estado.descricao, sizeof g_estado.descricao, "%s%s (FFmpeg %s)", codec->name,
-             g_estado.hardware ? " + nvtegra" : " (CPU)", av_version_info());
+#ifdef __SWITCH__
+    const char *placa = "nvtegra";
+#endif
+    snprintf(g_estado.descricao, sizeof g_estado.descricao, "%s%s%s (FFmpeg %s)", codec->name,
+             g_estado.hardware ? " + " : " (CPU)", g_estado.hardware ? placa : "", av_version_info());
 
     pthread_mutex_lock(&g_trava);
     g_inicio = g_quantos = 0;
@@ -311,6 +419,13 @@ void decod_ler(DecodEstado *copia) {
     pthread_mutex_lock(&g_trava);
     *copia = g_estado;
     pthread_mutex_unlock(&g_trava);
+}
+
+bool decod_tem_quadro(void) {
+    pthread_mutex_lock(&g_trava);
+    bool tem = g_num_prontos > 0;
+    pthread_mutex_unlock(&g_trava);
+    return tem;
 }
 
 AVFrame *decod_pegar_quadro(void) {
@@ -363,4 +478,7 @@ void decod_encerrar(void) {
     av_buffer_unref(&g_dispositivo);
     av_packet_free(&g_pacote);
     av_frame_free(&g_quadro);
+#ifndef __SWITCH__
+    av_frame_free(&g_da_placa);
+#endif
 }

@@ -120,6 +120,8 @@ Como no resto do projeto, cada fase termina com um `.nro` testado no Switch ante
 
 **X3 – Interface.** Capas exigem baixar e decodificar JPEG (habilitar JPEG no stb_image, hoje só PNG), reduzir para o tamanho do cartão e guardar no SD para as próximas aberturas. A grade carrega as imagens em segundo plano para a navegação não travar.
 
+**Categorias (v0.19.0).** Os gêneros são o campo `Categories` da mesma resposta do catálogo que traz os nomes (guardados em `nuvem-nomes.json`, v3); os com poucos jogos vão para "Outros". "Adicionados recentemente" é a lista oficial do Game Pass (`catalog.gamepass.com/sigls/v2?id=f13cf6b4-57e6-4459-89df-6aec18cf0538`, ~1 KB, a mais nova primeiro), pedida a cada atualização e guardada em `nuvem-lista.json`. Expansões e jogos com outro código de produto na nuvem ficam de fora.
+
 **X3 – Como ficou (v0.13.0).** Decisões do usuário (25/11): faixa de recentes + grade, busca pelo teclado do Switch, abas no topo com L/R.
 - **Abas** "Consoles" e "Nuvem" no cabeçalho, com os botões L e R; L ou R troca. O app abre na última aba usada (`conta.json`, `"aba"`), como decidido no roadmap.
 - **Tela da nuvem** (`docs/telas/10_nuvem.png`): faixa "Jogados recentemente" (os 24 de `/v2/titles/mru`) e grade "Todos os jogos" em 7 colunas, por nome. Capas de 140x210, borda verde no selecionado, rolagem animada; nome, editora e "jogado recentemente" embaixo. Direcional com repetição ao segurar; da faixa para baixo vai à grade na mesma coluna.

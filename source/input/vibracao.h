@@ -46,14 +46,8 @@ bool vibracao_ler(const uint8_t *dados, size_t tam, Vibracao *saida);
 // escala: multiplicador da intensidade (1 = normal). Falso = tudo parado.
 bool vibracao_nivel(const Vibracao *v, double t, float escala, VibracaoNivel *saida);
 
-#ifdef __SWITCH__
-#include <switch.h>
-
 // Chamado da thread da conexão quando chega um relatório
 void vibracao_receber(const Vibracao *v);
-// A cada quadro, da thread principal. permitido = falso (menu aberto, HOME,
-// sem jogo na tela) para os motores na hora.
-void vibracao_atualizar(PadState *pad, bool permitido);
 // Força (0..1) das configurações (v0.16.0); 0 = desligada
 void vibracao_definir_escala(float escala);
 // Para os motores e esquece o último relatório (fim da conexão)
@@ -63,4 +57,10 @@ unsigned long vibracao_recebidos(void);
 // Zera a contagem (início de cada conexão, v0.17.0: antes somava a do app inteiro
 // e só a primeira conexão mostrava os primeiros relatórios no log)
 void vibracao_zerar_contagem(void);
+
+#if defined(__SWITCH__) || defined(NX_LINUX)
+#include <switch.h>
+// A cada quadro, da thread principal. permitido = falso (menu aberto, HOME,
+// sem jogo na tela) para os motores na hora.
+void vibracao_atualizar(PadState *pad, bool permitido);
 #endif

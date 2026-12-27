@@ -1,7 +1,7 @@
 #!/bin/sh
 # Gera, a partir dos SVG em assets/logo, tudo o que usa o logo:
-#   - os PNG (logo de 32 a 1024 px, ícone de 256 a 1024 px)
-#   - icon.jpg (ícone do .nro: 256x256, JPEG sem perdas visíveis)
+#   - os PNG (logo de 32 a 1024 px, ícone do PC de 16 a 1024 px, por gerar-icone.py)
+#   - icon.jpg (ícone do .nro: 256x256; JPEG não tem transparência, por isso o fundo preto)
 #   - source/ui/logo_png.h (o NXStream-logo-512.png embutido no app; as telas
 #     desenham ESSE arquivo, reduzido para o tamanho de cada lugar)
 # Precisa de rsvg-convert e python3 com Pillow. Rodar na raiz do repositório
@@ -11,10 +11,14 @@ cd "$(dirname "$0")/.."
 L=assets/logo
 for s in 128 256 512 1024; do rsvg-convert -w $s -h $s $L/NXStream-logo.svg -o $L/NXStream-logo-$s.png; done
 for s in 32 48 64; do rsvg-convert -w $s -h $s $L/NXStream-logo-pequeno.svg -o $L/NXStream-logo-$s.png; done
-for s in 256 512 1024; do rsvg-convert -w $s -h $s $L/NXStream-icone.svg -o $L/NXStream-icone-$s.png; done
-python3 - <<'PY'
+python3 scripts/gerar-icone.py
+TMP=$(mktemp)
+trap 'rm -f "$TMP"' EXIT
+rsvg-convert -w 256 -h 256 $L/NXStream-icone-switch.svg -o "$TMP"
+python3 - "$TMP" <<'PY'
+import sys
 from PIL import Image
-Image.open('assets/logo/NXStream-icone-256.png').convert('RGB').save('icon.jpg', quality=100, subsampling=0, optimize=True)
+Image.open(sys.argv[1]).convert('RGB').save('icon.jpg', quality=100, subsampling=0, optimize=True)
 dados = open('assets/logo/NXStream-logo-512.png', 'rb').read()
 with open('source/ui/logo_png.h', 'w') as f:
     f.write('// Gerado por scripts/gerar-logo.sh a partir de assets/logo/NXStream-logo-512.png. Não editar.\n')

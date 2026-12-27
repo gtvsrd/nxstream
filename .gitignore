@@ -4,6 +4,7 @@ build/
 *.elf
 *.map
 tests/test_parse
+tests/test_catalogo
 tests/test_input
 tests/teste_token.json*
 deps/
@@ -14,3 +15,6 @@ tests/test_vibracao
 tests/test_ajustes
 tests/ui/capa_teste.jpg
 tests/test_jitter
+tests/test_toque
+build-linux/
+nxstream-linux

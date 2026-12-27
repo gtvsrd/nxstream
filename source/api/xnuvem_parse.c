@@ -79,19 +79,73 @@ int xnuvem_parse_recentes(const char *json, XTitulos *t) {
     return marcados;
 }
 
+int xnuvem_parse_novidades(const char *json, XTitulos *t) {
+    cJSON *raiz = json ? cJSON_Parse(json) : NULL;
+    if (!cJSON_IsArray(raiz)) {
+        cJSON_Delete(raiz);
+        return -1;
+    }
+    for (int i = 0; i < t->total; i++)
+        t->itens[i].novidade = 0;
+    int posicao = 0, marcados = 0;
+    const cJSON *el;
+    cJSON_ArrayForEach(el, raiz) { // o 1º descreve a lista e não tem "id"; expansões não estão em t
+        const char *id = texto(el, "id");
+        if (!id)
+            continue;
+        posicao++;
+        for (int i = 0; i < t->total; i++)
+            if (!strcasecmp(t->itens[i].produto_id, id) && !t->itens[i].novidade) {
+                t->itens[i].novidade = posicao;
+                marcados++;
+            }
+    }
+    cJSON_Delete(raiz);
+    return marcados;
+}
+
+// Nome no catálogo (Categories, sempre em inglês) e na barra
+static const struct { const char *catalogo, *nome; } GENEROS[XNUVEM_GENEROS] = {
+    {"Action & adventure", "Ação e aventura"}, {"Shooter", "Tiro"}, {"Role playing", "RPG"},
+    {"Simulation", "Simulação"}, {"Platformer", "Plataforma"}, {"Family & kids", "Família e crianças"},
+    {"Strategy", "Estratégia"}, {"Racing & flying", "Corrida e voo"}, {"Sports", "Esportes"},
+    {"Fighting", "Luta"}, {"Classics", "Clássicos"}, {"", "Outros"},
+};
+
+const char *xnuvem_genero(int i) {
+    return i >= 0 && i < XNUVEM_GENEROS ? GENEROS[i].nome : "";
+}
+
+// Nunca 0: sem categoria nenhuma, ou com uma que a barra não tem, é "Outros"
+static unsigned generos_do_catalogo(const cJSON *categorias) {
+    unsigned bits = 0;
+    const cJSON *c;
+    cJSON_ArrayForEach(c, categorias) {
+        int i = 0;
+        while (i < XNUVEM_GENEROS - 1 && !(cJSON_IsString(c) && !strcasecmp(c->valuestring, GENEROS[i].catalogo)))
+            i++;
+        bits |= 1u << i;
+    }
+    return bits ? bits : 1u << (XNUVEM_GENEROS - 1);
+}
+
+static bool falta_catalogo(const XTitulo *x) {
+    return !x->nome[0] || !x->generos;
+}
+
 int xnuvem_sem_nome(const XTitulos *t) {
     int n = 0;
     for (int i = 0; i < t->total; i++)
-        n += !t->itens[i].nome[0] && t->itens[i].produto_id[0];
+        n += falta_catalogo(&t->itens[i]) && t->itens[i].produto_id[0];
     return n;
 }
 
 char *xnuvem_corpo_catalogo(const XTitulos *t, int inicio, int n) {
     cJSON *corpo = cJSON_CreateObject();
     cJSON *lista = cJSON_AddArrayToObject(corpo, "Products");
-    int k = 0; // índice entre os jogos sem nome
+    int k = 0; // índice entre os que faltam
     for (int i = 0; i < t->total && k < inicio + n; i++) {
-        if (t->itens[i].nome[0] || !t->itens[i].produto_id[0])
+        if (!falta_catalogo(&t->itens[i]) || !t->itens[i].produto_id[0])
             continue;
         if (k++ >= inicio)
             cJSON_AddItemToArray(lista, cJSON_CreateString(t->itens[i].produto_id));
@@ -103,7 +157,7 @@ char *xnuvem_corpo_catalogo(const XTitulos *t, int inicio, int n) {
 
 char *xnuvem_cache_montar(const XTitulos *t, const char *idioma) {
     cJSON *raiz = cJSON_CreateObject();
-    cJSON_AddNumberToObject(raiz, "versao", 2);
+    cJSON_AddNumberToObject(raiz, "versao", 3);
     cJSON_AddStringToObject(raiz, "idioma", idioma);
     cJSON *produtos = cJSON_AddObjectToObject(raiz, "produtos");
     for (int i = 0; i < t->total; i++) {
@@ -114,6 +168,7 @@ char *xnuvem_cache_montar(const XTitulos *t, const char *idioma) {
         cJSON_AddItemToArray(par, cJSON_CreateString(x->nome));
         cJSON_AddItemToArray(par, cJSON_CreateString(x->editora));
         cJSON_AddItemToArray(par, cJSON_CreateString(x->capa));
+        cJSON_AddItemToArray(par, cJSON_CreateNumber(x->generos));
         cJSON_AddItemToObject(produtos, x->produto_id, par);
     }
     char *json = cJSON_PrintUnformatted(raiz);
@@ -139,12 +194,14 @@ int xnuvem_cache_aplicar(const char *json, const char *idioma, XTitulos *t) {
             continue;
         const cJSON *par = cJSON_GetObjectItemCaseSensitive(produtos, x->produto_id);
         const cJSON *nome = cJSON_GetArrayItem(par, 0), *editora = cJSON_GetArrayItem(par, 1),
-                    *capa = cJSON_GetArrayItem(par, 2);
+                    *capa = cJSON_GetArrayItem(par, 2), *generos = cJSON_GetArrayItem(par, 3);
         if (!cJSON_IsString(nome) || !nome->valuestring[0])
             continue;
         copiar(x->nome, sizeof x->nome, nome->valuestring);
         copiar(x->editora, sizeof x->editora, cJSON_IsString(editora) ? editora->valuestring : "");
         copiar(x->capa, sizeof x->capa, cJSON_IsString(capa) ? capa->valuestring : "");
+        x->generos = cJSON_IsNumber(generos) && generos->valueint > 0 // bits que não existem: pergunta de novo
+                         ? (unsigned)generos->valueint & ((1u << XNUVEM_GENEROS) - 1) : 0;
         aplicados++;
     }
     cJSON_Delete(raiz);
@@ -174,8 +231,9 @@ int xnuvem_parse_catalogo(const char *json, XTitulos *t) {
                          (nuvem && !strcasecmp(x->titulo_id, nuvem));
             if (!mesmo)
                 continue;
-            if (!x->nome[0])
+            if (falta_catalogo(x))
                 com_nome++;
+            x->generos = generos_do_catalogo(cJSON_GetObjectItemCaseSensitive(p, "Categories"));
             copiar(x->nome, sizeof x->nome, nome);
             copiar(x->editora, sizeof x->editora, texto(p, "PublisherName"));
             // Pôster (2:3); se não houver, o quadrado. O catálogo manda "//host/..."
@@ -274,6 +332,7 @@ char *xnuvem_lista_montar(const XTitulos *t) {
         cJSON_AddItemToArray(j, cJSON_CreateString(x->titulo_id));
         cJSON_AddItemToArray(j, cJSON_CreateString(x->produto_id));
         cJSON_AddItemToArray(j, cJSON_CreateNumber(x->recente));
+        cJSON_AddItemToArray(j, cJSON_CreateNumber(x->novidade));
         cJSON_AddItemToArray(jogos, j);
     }
     char *json = cJSON_PrintUnformatted(raiz);
@@ -298,13 +357,15 @@ bool xnuvem_lista_aplicar(const char *json, XTitulos *t) {
     int total = 0;
     const cJSON *j;
     cJSON_ArrayForEach(j, jogos) {
-        const cJSON *id = cJSON_GetArrayItem(j, 0), *prod = cJSON_GetArrayItem(j, 1), *rec = cJSON_GetArrayItem(j, 2);
+        const cJSON *id = cJSON_GetArrayItem(j, 0), *prod = cJSON_GetArrayItem(j, 1), *rec = cJSON_GetArrayItem(j, 2),
+                    *nov = cJSON_GetArrayItem(j, 3); // desde a v0.19.0
         if (!cJSON_IsString(id) || !id->valuestring[0])
             continue;
         XTitulo *x = &itens[total++];
         copiar(x->titulo_id, sizeof x->titulo_id, id->valuestring);
         copiar(x->produto_id, sizeof x->produto_id, cJSON_IsString(prod) ? prod->valuestring : "");
         x->recente = cJSON_IsNumber(rec) ? (int)rec->valuedouble : 0;
+        x->novidade = cJSON_IsNumber(nov) ? (int)nov->valuedouble : 0;
         x->tem_direito = true;
     }
     cJSON_Delete(raiz);

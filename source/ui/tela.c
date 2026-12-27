@@ -118,8 +118,19 @@ void ui_lista(const char *titulo, const char *subtitulo, const UiItem *itens, in
 static uint32_t *g_px;
 static int g_passo;
 
+// As telas são pensadas em 1280x720. A imagem pode ser maior (a janela do PC,
+// v0.18.0): cada função de desenho converte para pixels de verdade, e o texto sai
+// nítido em qualquer tamanho. O que sobra em volta das medidas da tela (g_mx e
+// g_my, nas medidas da tela) é ocupado pelo fundo, pelo cabeçalho e pelo rodapé.
+static int g_larg = UI_LARGURA, g_alt = UI_ALTURA; // imagem, em pixels
+static float g_esc = 1.0f, g_mx, g_my;
+
+static inline int px_x(float x) { return (int)lroundf((x + g_mx) * g_esc); }
+static inline int px_y(float y) { return (int)lroundf((y + g_my) * g_esc); }
+
+// Em pixels da imagem, como tudo o que chama esta função
 static inline void misturar(int x, int y, uint32_t cor, float a) {
-    if (x < 0 || y < 0 || x >= UI_LARGURA || y >= UI_ALTURA || a <= 0.0f)
+    if (x < 0 || y < 0 || x >= g_larg || y >= g_alt || a <= 0.0f)
         return;
     uint32_t *p = &g_px[y * g_passo + x];
     if (a >= 1.0f) {
@@ -142,17 +153,21 @@ static uint32_t interpolar(uint32_t c1, uint32_t c2, float t) {
 }
 
 static void fundo(void) {
-    for (int y = 0; y < UI_ALTURA; y++) {
-        uint32_t c = interpolar(COR_FUNDO_TOPO, COR_FUNDO_BASE, (float)y / UI_ALTURA);
+    for (int y = 0; y < g_alt; y++) {
+        uint32_t c = interpolar(COR_FUNDO_TOPO, COR_FUNDO_BASE, (float)y / g_alt);
         uint32_t *l = &g_px[y * g_passo];
-        for (int x = 0; x < UI_LARGURA; x++)
+        for (int x = 0; x < g_larg; x++)
             l[x] = c;
     }
 }
 
 static void preencher(int x, int y, int w, int h, uint32_t cor) {
-    for (int j = y; j < y + h; j++)
-        for (int i = x; i < x + w; i++)
+    const int x0 = px_x(x), y0 = px_y(y);
+    int x1 = px_x(x + w), y1 = px_y(y + h);
+    if (x1 == x0) x1++; // uma linha fina não some
+    if (y1 == y0) y1++;
+    for (int j = y0; j < y1; j++)
+        for (int i = x0; i < x1; i++)
             misturar(i, j, cor, 1.0f);
 }
 
@@ -162,6 +177,9 @@ static float limitar(float v) {
 
 // Círculo cheio com borda suave
 static void circulo(float cx, float cy, float r, uint32_t cor, float alfa) {
+    cx = (cx + g_mx) * g_esc;
+    cy = (cy + g_my) * g_esc;
+    r *= g_esc;
     int x0 = (int)(cx - r - 1), x1 = (int)(cx + r + 2), y0 = (int)(cy - r - 1), y1 = (int)(cy + r + 2);
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++) {
@@ -172,18 +190,32 @@ static void circulo(float cx, float cy, float r, uint32_t cor, float alfa) {
         }
 }
 
-static void retangulo(int x, int y, int w, int h, float raio, uint32_t cor) {
-    for (int j = y; j < y + h; j++)
-        for (int i = x; i < x + w; i++) {
+// Retângulo de cantos redondos, só na faixa [clip_t, clip_b) da tela
+static void retangulo_cortado(int lx, int ly, int lw, int lh, float raio, uint32_t cor, int clip_t, int clip_b) {
+    const int x = px_x(lx), y = px_y(ly), x1 = px_x(lx + lw), y1 = px_y(ly + lh);
+    const int ct = px_y(clip_t), cb = px_y(clip_b);
+    raio *= g_esc;
+    for (int j = y < ct ? ct : y; j < y1 && j < cb; j++) {
+        const float py = j + 0.5f;
+        const float cy = py < y + raio ? y + raio : py > y1 - raio ? y1 - raio : py;
+        for (int i = x; i < x1; i++) {
             // distância até o canto arredondado mais próximo
-            float px = i + 0.5f, py = j + 0.5f;
-            float cx = px < x + raio ? x + raio : px > x + w - raio ? x + w - raio : px;
-            float cy = py < y + raio ? y + raio : py > y + h - raio ? y + h - raio : py;
-            float dx = px - cx, dy = py - cy;
-            float cobre = limitar(raio + 0.5f - sqrtf(dx * dx + dy * dy));
+            const float px = i + 0.5f;
+            const float cx = px < x + raio ? x + raio : px > x1 - raio ? x1 - raio : px;
+            if (cx == px || cy == py) { // fora dos cantos: a borda cai em pixel inteiro
+                misturar(i, j, cor, 1.0f);
+                continue;
+            }
+            const float dx = px - cx, dy = py - cy;
+            const float cobre = limitar(raio + 0.5f - sqrtf(dx * dx + dy * dy));
             if (cobre > 0)
                 misturar(i, j, cor, cobre);
         }
+    }
+}
+
+static void retangulo(int x, int y, int w, int h, float raio, uint32_t cor) {
+    retangulo_cortado(x, y, w, h, raio, cor, y, y + h);
 }
 
 // ---------------------------------------------------------------------------
@@ -236,7 +268,11 @@ static int proximo_cp(const char **s) {
     return cp;
 }
 
-static int subida(int tam) { // da linha de cima até a base do texto
+// Tamanho da letra em pixels da imagem
+static int px_letra(int tam) { return (int)lroundf(tam * g_esc); }
+
+static int subida(int tam) { // em pixels: da linha de cima até a base do texto
+    tam = px_letra(tam);
     if (!g_tem_fonte)
         return tam;
     int asc, desc, gap;
@@ -244,18 +280,24 @@ static int subida(int tam) { // da linha de cima até a base do texto
     return (int)lroundf(asc * stbtt_ScaleForPixelHeight(&g_fonte, (float)tam));
 }
 
-// Largura de `n` bytes do texto (n < 0: até o fim ou a quebra de linha)
-static int largura_n(int tam, const char *s, int n, int espaco) {
+// Largura de `n` bytes do texto, em pixels (n < 0: até o fim ou a quebra de linha)
+static int px_largura_n(int tam, const char *s, int n, int espaco) {
     if (!g_tem_fonte)
         return 0;
     const char *fim = n < 0 ? s + strlen(s) : s + n;
+    const int letra = px_letra(tam), vao = (int)lroundf(espaco * g_esc);
     int w = 0;
     while (s < fim && *s && *s != '\n') {
-        const Glifo *g = glifo(proximo_cp(&s), tam);
+        const Glifo *g = glifo(proximo_cp(&s), letra);
         if (g)
-            w += g->avanco + espaco;
+            w += g->avanco + vao;
     }
     return w;
+}
+
+// O mesmo nas medidas da tela
+static int largura_n(int tam, const char *s, int n, int espaco) {
+    return (int)ceilf(px_largura_n(tam, s, n, espaco) / g_esc - 0.001f);
 }
 
 static int largura(int tam, const char *s) {
@@ -266,13 +308,15 @@ static int largura(int tam, const char *s) {
 static int texto_n(int x, int y, int tam, uint32_t cor, const char *s, int n, int alinhar, int espaco) {
     if (!g_tem_fonte)
         return 0;
-    int w = largura_n(tam, s, n, espaco);
+    const int w = px_largura_n(tam, s, n, espaco), w_tela = largura_n(tam, s, n, espaco);
+    const int letra = px_letra(tam), vao = (int)lroundf(espaco * g_esc);
+    x = px_x(x);
     if (alinhar == 1) x -= w / 2;
     else if (alinhar == 2) x -= w;
-    int base = y + subida(tam);
+    int base = px_y(y) + subida(tam);
     const char *fim = n < 0 ? s + strlen(s) : s + n;
     while (s < fim && *s && *s != '\n') {
-        const Glifo *g = glifo(proximo_cp(&s), tam);
+        const Glifo *g = glifo(proximo_cp(&s), letra);
         if (!g)
             continue;
         for (int j = 0; j < g->h; j++)
@@ -281,9 +325,9 @@ static int texto_n(int x, int y, int tam, uint32_t cor, const char *s, int n, in
                 if (a)
                     misturar(x + g->xoff + i, base + g->yoff + j, cor, a / 255.0f);
             }
-        x += g->avanco + espaco;
+        x += g->avanco + vao;
     }
-    return w;
+    return w_tela;
 }
 
 static int texto(int x, int y, int tam, uint32_t cor, const char *s, int alinhar) {
@@ -410,16 +454,19 @@ static const LogoReduzido *logo_reduzido(int tam) {
 
 // Logo com `tam` pixels de lado, centrado em (cx, cy)
 static void logo(int cx, int cy, int tam) {
+    tam = px_letra(tam);
+    cx = px_x(cx);
+    cy = px_y(cy);
     const LogoReduzido *r = logo_reduzido(tam);
     if (!r)
         return;
     int x0 = cx - tam / 2, y0 = cy - tam / 2;
     for (int y = 0; y < tam; y++) {
-        if (y0 + y < 0 || y0 + y >= UI_ALTURA)
+        if (y0 + y < 0 || y0 + y >= g_alt)
             continue;
         for (int x = 0; x < tam; x++) {
             const unsigned char *o = &r->px[(y * tam + x) * 4];
-            if (!o[3] || x0 + x < 0 || x0 + x >= UI_LARGURA)
+            if (!o[3] || x0 + x < 0 || x0 + x >= g_larg)
                 continue;
             uint32_t *p = &g_px[(y0 + y) * g_passo + x0 + x];
             uint32_t d = *p;
@@ -436,20 +483,23 @@ static void logo(int cx, int cy, int tam) {
 // bilinear da versão de 256 px. Crescer 0,3 px por quadro fica suave; os
 // tamanhos inteiros da v0.10.4 pulavam de 2 em 2 px e davam trancos.
 static void logo_suave(float cx, float cy, float tam) {
-    const LogoReduzido *b = logo_reduzido(256);
+    const int L = g_esc > 1.2f ? 512 : 256;
+    const LogoReduzido *b = logo_reduzido(L);
     if (!b)
         return;
-    const int L = 256;
+    cx = (cx + g_mx) * g_esc;
+    cy = (cy + g_my) * g_esc;
+    tam *= g_esc;
     float x0 = cx - tam / 2, y0 = cy - tam / 2, esc = L / tam;
     int ix0 = (int)floorf(x0), iy0 = (int)floorf(y0), ix1 = (int)ceilf(x0 + tam), iy1 = (int)ceilf(y0 + tam);
     for (int y = iy0; y < iy1; y++) {
-        if (y < 0 || y >= UI_ALTURA)
+        if (y < 0 || y >= g_alt)
             continue;
         float sy = (y + 0.5f - y0) * esc - 0.5f;
         int ya = (int)floorf(sy);
         float fy = sy - ya;
         for (int x = ix0; x < ix1; x++) {
-            if (x < 0 || x >= UI_LARGURA)
+            if (x < 0 || x >= g_larg)
                 continue;
             float sx = (x + 0.5f - x0) * esc - 0.5f;
             int xa = (int)floorf(sx);
@@ -486,17 +536,50 @@ void ui_definir_foto(const uint32_t *px) {
     g_foto = px;
 }
 
-// Foto redonda, com a borda suavizada
-static void foto_redonda(float cx, float cy, const uint32_t *px) {
-    const float r = UI_FOTO / 2.0f;
-    int x0 = (int)(cx - r), y0 = (int)(cy - r);
-    for (int j = 0; j < UI_FOTO; j++)
-        for (int i = 0; i < UI_FOTO; i++) {
-            float dx = i + 0.5f - r, dy = j + 0.5f - r;
-            float cobre = limitar(r + 0.5f - sqrtf(dx * dx + dy * dy));
-            if (cobre > 0)
-                misturar(x0 + i, y0 + j, px[j * UI_FOTO + i], cobre);
+// Imagem RGBA sw x sh desenhada em w x h (bilinear), com cantos arredondados, só
+// na faixa [clip_t, clip_b) da tela
+static void imagem(int lx, int ly, int lw, int lh, const uint32_t *px, int sw, int sh, float raio, int clip_t,
+                   int clip_b) {
+    const int x = px_x(lx), y = px_y(ly), w = px_x(lx + lw) - x, h = px_y(ly + lh) - y;
+    const int ct = px_y(clip_t), cb = px_y(clip_b);
+    static struct { int a, b; uint32_t t; } col[2048];
+    if (x < 0 || x + w > g_larg || w <= 0 || h <= 0 || w > (int)(sizeof col / sizeof *col))
+        return;
+    raio *= g_esc;
+    for (int i = 0; i < w; i++) {
+        const float fx = limitar((i + 0.5f) / w) * sw - 0.5f;
+        const int x0 = (int)floorf(fx);
+        col[i].a = x0 < 0 ? 0 : x0;
+        col[i].b = x0 + 1 >= sw ? sw - 1 : x0 + 1;
+        col[i].t = (uint32_t)((fx - x0) * 256);
+    }
+    for (int j = 0; j < h; j++) {
+        if (y + j < ct || y + j >= cb || y + j < 0 || y + j >= g_alt)
+            continue;
+        const float fy = (j + 0.5f) * sh / h - 0.5f;
+        const int y0 = (int)floorf(fy);
+        const uint32_t ty = (uint32_t)((fy - y0) * 256);
+        const uint32_t *la = px + (size_t)(y0 < 0 ? 0 : y0) * sw, *lb = px + (size_t)(y0 + 1 >= sh ? sh - 1 : y0 + 1) * sw;
+        uint32_t *dst = g_px + (size_t)(y + j) * g_passo + x;
+        const bool canto_v = j < raio || j >= h - raio;
+        for (int i = 0; i < w; i++) {
+            // vermelho e azul juntos, verde à parte
+            const uint32_t tx = col[i].t, c00 = la[col[i].a], c01 = la[col[i].b], c10 = lb[col[i].a], c11 = lb[col[i].b];
+            const uint32_t rb0 = (((c00 & 0xFF00FF) * (256 - tx) + (c01 & 0xFF00FF) * tx) >> 8) & 0xFF00FF;
+            const uint32_t rb1 = (((c10 & 0xFF00FF) * (256 - tx) + (c11 & 0xFF00FF) * tx) >> 8) & 0xFF00FF;
+            const uint32_t g0 = (((c00 & 0xFF00) * (256 - tx) + (c01 & 0xFF00) * tx) >> 8) & 0xFF00;
+            const uint32_t g1 = (((c10 & 0xFF00) * (256 - tx) + (c11 & 0xFF00) * tx) >> 8) & 0xFF00;
+            const uint32_t c = 0xFF000000u | (((rb0 * (256 - ty) + rb1 * ty) >> 8) & 0xFF00FF) |
+                               (((g0 * (256 - ty) + g1 * ty) >> 8) & 0xFF00);
+            if (canto_v && (i < raio || i >= w - raio)) {
+                const float cx = i + 0.5f < raio ? raio : w - raio, cy = j + 0.5f < raio ? raio : h - raio;
+                const float dx = i + 0.5f - cx, dy = j + 0.5f - cy;
+                misturar(x + i, y + j, c, limitar(raio + 0.5f - sqrtf(dx * dx + dy * dy)));
+            } else {
+                dst[i] = c;
+            }
         }
+    }
 }
 
 void ui_definir_conta(const char *gamertag) {
@@ -509,43 +592,77 @@ void ui_definir_abas(int ativa) {
     g_aba = ativa;
 }
 
+// Áreas tocáveis do último desenho (ui_area). A última anotada fica por cima.
+static struct { int x, y, w, h, indice; UiArea tipo; } g_areas[96];
+static int g_n_areas;
+
+static void area(int x, int y, int w, int h, UiArea tipo, int indice) {
+    if (h > 0 && g_n_areas < (int)(sizeof g_areas / sizeof *g_areas)) {
+        g_areas[g_n_areas].x = x, g_areas[g_n_areas].y = y;
+        g_areas[g_n_areas].w = w, g_areas[g_n_areas].h = h;
+        g_areas[g_n_areas].tipo = tipo;
+        g_areas[g_n_areas++].indice = indice;
+    }
+}
+
+void ui_areas_limpar(void) { g_n_areas = 0; }
+
+UiArea ui_area(int x, int y, int *indice) {
+    for (int i = g_n_areas - 1; i >= 0; i--)
+        if (x >= g_areas[i].x && x < g_areas[i].x + g_areas[i].w && y >= g_areas[i].y && y < g_areas[i].y + g_areas[i].h) {
+            *indice = g_areas[i].indice;
+            return g_areas[i].tipo;
+        }
+    return UI_AREA_NADA;
+}
+
+bool ui_arrastavel(bool vertical) {
+    return g_t.tipo == T_NUVEM || g_t.tipo == (vertical ? T_LISTA : T_PERFIL);
+}
+
 static void botao(int cx, int cy, const char *nome);
+static const char *nome_na_entrada(const char *nome);
 
 // "Consoles  Nuvem  Configurações  Perfil" no centro do cabeçalho, entre os
 // botões L e R (v0.16.1: quatro abas)
 static void abas(void) {
     static const char *const nomes[UI_ABAS] = {"Consoles", "Nuvem", "Configurações", "Perfil"};
-    const int tam = 22, espaco = 34, y = 39;
+    const int tam = 22, espaco = 34, topo = (int)g_my, y = 39 - topo;
     int w[UI_ABAS], total = 0;
     for (int i = 0; i < UI_ABAS; i++) {
         w[i] = largura(tam, nomes[i]);
         total += w[i] + (i ? espaco : 0);
     }
     int x = UI_LARGURA / 2 - total / 2;
-    botao(x - 36, y + 13, "L");
+    botao(x - 36, y + 13, nome_na_entrada("L"));
+    area(x - 66, y - 19, 50, 64, UI_AREA_BOTAO, 'L');
     for (int i = 0; i < UI_ABAS; i++) {
         bool ativa = i == g_aba;
         texto(x, y, tam, ativa ? COR_TEXTO : COR_TEXTO3, nomes[i], 0);
         if (ativa)
             retangulo(x, y + 36, w[i], 4, 2, COR_VERDE);
+        area(x - espaco / 2, y - 19, w[i] + espaco, 64, UI_AREA_ABA, i);
         x += w[i] + espaco;
     }
-    botao(x - espaco + 36, y + 13, "R");
+    botao(x - espaco + 36, y + 13, nome_na_entrada("R"));
+    area(x - espaco + 17, y - 19, 50, 64, UI_AREA_BOTAO, 'R');
 }
 
 static void cabecalho(void) {
-    logo(72, 52, 56);
-    texto(110, 35, 28, COR_TEXTO, "NXStream", 0);
+    const int lado = (int)g_mx, topo = (int)g_my; // encosta nas bordas da imagem
+    logo(72 - lado, 52 - topo, 56);
+    texto(110 - lado, 35 - topo, 28, COR_TEXTO, "NXStream", 0);
     if (g_aba >= 0 && g_t.tipo != T_CODIGO) // v0.14.1: em todas as telas (menos o login)
         abas();
     if (g_conta[0]) { // gamertag com a foto do perfil (ou a inicial num círculo)
         int w = largura(22, g_conta);
-        texto(1232, 39, 22, COR_TEXTO, g_conta, 2);
-        int cx = 1232 - w - 28;
+        texto(1232 + lado, 39 - topo, 22, COR_TEXTO, g_conta, 2);
+        int cx = 1232 + lado - w - 28;
         if (g_foto) {
-            foto_redonda((float)cx, 52, g_foto);
+            imagem(cx - UI_FOTO / 2, 52 - topo - UI_FOTO / 2, UI_FOTO, UI_FOTO, g_foto, UI_FOTO, UI_FOTO, UI_FOTO / 2.0f, -topo,
+                   UI_ALTURA);
         } else {
-            circulo((float)cx, 52, 17, COR_VERDE, 1.0f);
+            circulo((float)cx, 52 - topo, 17, COR_VERDE, 1.0f);
             const char *p = g_conta;
             int cp = proximo_cp(&p);
             char inicial[8] = {0};
@@ -553,19 +670,43 @@ static void cabecalho(void) {
                 inicial[0] = (char)((cp >= 'a' && cp <= 'z') ? cp - 32 : cp);
             else
                 memcpy(inicial, g_conta, (size_t)(p - g_conta));
-            texto(cx, 40, 21, COR_ESCURO, inicial, 1);
+            texto(cx, 40 - topo, 21, COR_ESCURO, inicial, 1);
         }
     }
-    texto(48, 664, 16, COR_TEXTO3, "v" APP_VERSION, 0);
+    texto(48 - lado, 664 + topo, 16, COR_TEXTO3, "v" APP_VERSION, 0);
 }
 
 // L e R no formato dos botões de ombro do Joy-Con: o canto de fora, em cima,
 // bem arredondado (a curva do botão); os outros quase retos
 static bool ombro(const char *nome) {
-    return !strcmp(nome, "L") || !strcmp(nome, "R") || !strcmp(nome, "ZL") || !strcmp(nome, "ZR");
+    return !strcmp(nome, "L") || !strcmp(nome, "R") || !strcmp(nome, "ZL") || !strcmp(nome, "ZR") ||
+           !strcmp(nome, "LB") || !strcmp(nome, "RB") || !strcmp(nome, "LT") || !strcmp(nome, "RT");
+}
+
+static UiEntrada g_entrada = UI_SWITCH;
+
+void ui_definir_entrada(UiEntrada e) { g_entrada = e; }
+
+// Linux: o nome da tecla ou do botão do controle do Xbox que faz o mesmo
+static const char *nome_na_entrada(const char *nome) {
+    static const char *const nomes[][3] = { // Switch, teclado, controle do Xbox
+        {"A", "Enter", "A"}, {"B", "Esc", "B"}, {"+", "F10", "Menu"}, {"-", "F5", "View"},
+        {"L", "Q", "LB"}, {"R", "E", "RB"}, {"ZL", "PgUp", "LT"}, {"ZR", "PgDn", "RT"},
+    };
+    for (size_t i = 0; g_entrada != UI_SWITCH && i < sizeof nomes / sizeof *nomes; i++)
+        if (!strcmp(nome, nomes[i][0]))
+            return nomes[i][g_entrada];
+    return nome;
+}
+
+// Retângulo no lugar do círculo: teclas do teclado e os botões Menu e View
+static bool tecla(const char *nome) {
+    return nome[0] && !ombro(nome) && (nome[1] || g_entrada == UI_TECLADO);
 }
 
 static int largura_botao(const char *nome) {
+    if (tecla(nome))
+        return largura(17, nome) + 20;
     return ombro(nome) ? (nome[1] ? 46 : 42) : 30;
 }
 
@@ -574,12 +715,13 @@ static void botao(int cx, int cy, const char *nome) {
         // Retângulo de cantos pouco arredondados cortado por um círculo grande:
         // o topo é reto do lado de dentro e desce em curva para o lado de fora
         const bool esq = nome[0] == 'L' || nome[1] == 'L';
-        const float w = (float)largura_botao(nome), h = 24, x = cx - w / 2.0f, y = cy - h / 2.0f, rc = 6, R = 40;
+        const float e = g_esc, w = largura_botao(nome) * e, h = 24 * e, rc = 6 * e, R = 40 * e;
+        const float mx = (cx + g_mx) * e, my = (cy + g_my) * e, x = mx - w / 2.0f, y = my - h / 2.0f;
         const float ccx = esq ? x + w * 0.78f : x + w * 0.22f, ccy = y + R;
         for (int j = (int)y - 1; j <= (int)(y + h) + 1; j++)
             for (int i = (int)x - 1; i <= (int)(x + w) + 1; i++) {
                 float px = i + 0.5f, py = j + 0.5f;
-                float qx = fabsf(px - cx) - (w / 2 - rc), qy = fabsf(py - cy) - (h / 2 - rc);
+                float qx = fabsf(px - mx) - (w / 2 - rc), qy = fabsf(py - my) - (h / 2 - rc);
                 float d_ret = rc - (sqrtf(fmaxf(qx, 0) * fmaxf(qx, 0) + fmaxf(qy, 0) * fmaxf(qy, 0)) +
                                     fminf(fmaxf(qx, qy), 0));
                 float dx = px - ccx, dy = py - ccy;
@@ -589,6 +731,12 @@ static void botao(int cx, int cy, const char *nome) {
                     misturar(i, j, COR_BOTAO, cobre);
             }
         texto(cx + (esq ? 3 : -3), cy - (nome[1] ? 8 : 9), nome[1] ? 15 : 17, COR_ESCURO, nome, 1);
+        return;
+    }
+    if (tecla(nome)) {
+        int w = largura_botao(nome);
+        retangulo(cx - w / 2, cy - 13, w, 26, 5, COR_BOTAO);
+        texto(cx, cy - 9, 17, COR_ESCURO, nome, 1);
         return;
     }
     circulo((float)cx, (float)cy, 15, COR_BOTAO, 1.0f);
@@ -617,10 +765,12 @@ static void rodape_em(const char *r, int x_direita, int y) {
         if (!igual)
             continue;
         *igual = '\0';
-        const char *rotulo = igual + 1;
-        int w = largura(22, rotulo), meio = largura_botao(partes[i]) / 2;
+        const char *rotulo = igual + 1, *nome = nome_na_entrada(partes[i]);
+        const char tecla_switch = partes[i][0];
+        int w = largura(22, rotulo), meio = largura_botao(nome) / 2;
         texto(x - w, y, 22, COR_TEXTO2, rotulo, 0);
-        botao(x - w - 11 - meio, y + 14, partes[i]);
+        botao(x - w - 11 - meio, y + 14, nome);
+        area(x - w - 11 - 2 * meio - 14, y - 12, w + 11 + 2 * meio + 28, 52, UI_AREA_BOTAO, tecla_switch);
         x -= w + 11 + 2 * meio + 36;
     }
 }
@@ -628,8 +778,9 @@ static void rodape_em(const char *r, int x_direita, int y) {
 static void rodape(const char *r) {
     if (!r || !r[0])
         return;
-    preencher(48, 648, UI_LARGURA - 96, 1, COR_LINHA);
-    rodape_em(r, UI_LARGURA - 64, 670);
+    const int lado = (int)g_mx, base = (int)g_my;
+    preencher(48 - lado, 648 + base, UI_LARGURA - 96 + 2 * lado, 1, COR_LINHA);
+    rodape_em(r, UI_LARGURA - 64 + lado, 670 + base);
 }
 
 // ---------------------------------------------------------------------------
@@ -649,6 +800,9 @@ void ui_perfil(const UiPerfil *p, const char *rodape) {
 
 // Seta cheia (triângulo) apontando para a esquerda ou a direita
 static void seta(int cx, int cy, int tam, bool esquerda, uint32_t cor) {
+    cx = px_x(cx);
+    cy = px_y(cy);
+    tam = px_letra(tam);
     for (int j = -tam; j <= tam; j++) {
         int meia = tam - (j < 0 ? -j : j); // largura cai até a ponta
         for (int i = 0; i <= meia; i++) {
@@ -688,6 +842,11 @@ void ui_ajustes_cartao(uint32_t *pixels, int passo, const UiAjustes *a) {
         texto(vx - 16, iy + 12, 22, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].valor, 2);
         if (sel)
             seta(vx - 16 - vw - 20, iy + 25, 7, true, COR_VERDE);
+        area(x + 20, iy, w - 40, alt_item, UI_AREA_ITEM, i);
+        if (sel) {
+            area(vx - 12, iy, 60, alt_item, UI_AREA_MAIS, i);
+            area(vx - 16 - vw - 52, iy, 56, alt_item, UI_AREA_MENOS, i);
+        }
     }
     int ay = y + topo + a->total * alt_item + 6;
     paragrafo(x + 48, ay, w - 96, 18, COR_TEXTO3, a->ajuda, 0);
@@ -698,11 +857,13 @@ void ui_ajustes_cartao(uint32_t *pixels, int passo, const UiAjustes *a) {
 // Aba Configurações (v0.16.1): como a lista de consoles, uma linha por ajuste
 static void tela_ajustes(void) {
     const UiAjustes *a = &g_t.ajustes;
-    const int x = 120, w = UI_LARGURA - 240, h = 70, gap = 12;
+    const int x = 120, w = UI_LARGURA - 240;
+    // No Switch são cinco linhas; no Linux, sete
+    const int h = a->total > 6 ? 48 : a->total > 4 ? 54 : 70, gap = a->total > 6 ? 6 : a->total > 4 ? 9 : 12;
     texto(x, 104, 40, COR_TEXTO, a->titulo, 0);
     if (a->subtitulo[0])
         texto(x, 160, 22, COR_TEXTO2, a->subtitulo, 0);
-    int y = 210;
+    int y = a->total > 6 ? 202 : 210;
     for (int i = 0; i < a->total; i++) {
         bool sel = i == a->selecionado;
         if (sel) {
@@ -711,49 +872,22 @@ static void tela_ajustes(void) {
         } else {
             retangulo(x, y, w, h, 12, COR_CARTAO);
         }
-        texto(x + 32, y + 19, 26, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].nome, 0);
+        texto(x + 32, y + h / 2 - 16, 26, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].nome, 0);
         int vx = x + w - 40;
         int vw = largura(24, a->itens[i].valor);
         if (sel)
             seta(vx, y + h / 2, 8, false, COR_VERDE);
-        texto(vx - 18, y + 20, 24, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].valor, 2);
+        texto(vx - 18, y + h / 2 - 15, 24, sel ? COR_TEXTO : COR_TEXTO2, a->itens[i].valor, 2);
         if (sel)
             seta(vx - 18 - vw - 22, y + h / 2, 8, true, COR_VERDE);
+        area(x, y, w, h + gap, UI_AREA_ITEM, i);
+        if (sel) {
+            area(vx - 14, y, 54, h, UI_AREA_MAIS, i);
+            area(vx - 18 - vw - 54, y, 56, h, UI_AREA_MENOS, i);
+        }
         y += h + gap;
     }
     paragrafo(x, y + 8, w, 21, COR_TEXTO3, a->ajuda, 0);
-}
-
-// Imagem RGBA sw x sh desenhada em w x h (bilinear), com cantos arredondados
-static void imagem_escalada(int x, int y, int w, int h, const uint32_t *px, int sw, int sh, float raio) {
-    for (int j = 0; j < h; j++) {
-        float fy = (j + 0.5f) * sh / h - 0.5f;
-        int y0 = (int)floorf(fy);
-        float ty = fy - y0;
-        int ya = y0 < 0 ? 0 : y0, yb = y0 + 1 >= sh ? sh - 1 : y0 + 1;
-        bool canto_v = j < raio || j >= h - raio;
-        for (int i = 0; i < w; i++) {
-            float fx = (i + 0.5f) * sw / w - 0.5f;
-            int x0 = (int)floorf(fx);
-            float tx = fx - x0;
-            int xa = x0 < 0 ? 0 : x0, xb = x0 + 1 >= sw ? sw - 1 : x0 + 1;
-            uint32_t c00 = px[ya * sw + xa], c01 = px[ya * sw + xb], c10 = px[yb * sw + xa], c11 = px[yb * sw + xb];
-            uint32_t c = 0xFF000000u;
-            for (int k = 0; k < 24; k += 8) {
-                float v0 = ((c00 >> k) & 0xFF) * (1 - tx) + ((c01 >> k) & 0xFF) * tx;
-                float v1 = ((c10 >> k) & 0xFF) * (1 - tx) + ((c11 >> k) & 0xFF) * tx;
-                c |= (uint32_t)(v0 * (1 - ty) + v1 * ty + 0.5f) << k;
-            }
-            float cobre = 1.0f;
-            if (canto_v && (i < raio || i >= w - raio)) {
-                float cx = i + 0.5f < raio ? raio : w - raio, cy = j + 0.5f < raio ? raio : h - raio;
-                float dx = i + 0.5f - cx, dy = j + 0.5f - cy;
-                cobre = limitar(raio + 0.5f - sqrtf(dx * dx + dy * dy));
-            }
-            if (cobre > 0)
-                misturar(x + i, y + j, c, cobre);
-        }
-    }
 }
 
 static const uint32_t *g_foto_grande;
@@ -765,14 +899,8 @@ static void tela_perfil(void) {
     const int x = 120;
     const float fcx = x + UI_FOTO_GRANDE / 2.0f, fcy = 110 + UI_FOTO_GRANDE / 2.0f;
     if (g_foto_grande) {
-        const float r = UI_FOTO_GRANDE / 2.0f;
-        for (int j = 0; j < UI_FOTO_GRANDE; j++)
-            for (int i = 0; i < UI_FOTO_GRANDE; i++) {
-                float dx = i + 0.5f - r, dy = j + 0.5f - r;
-                float cobre = limitar(r + 0.5f - sqrtf(dx * dx + dy * dy));
-                if (cobre > 0)
-                    misturar(x + i, 110 + j, g_foto_grande[j * UI_FOTO_GRANDE + i], cobre);
-            }
+        imagem(x, 110, UI_FOTO_GRANDE, UI_FOTO_GRANDE, g_foto_grande, UI_FOTO_GRANDE, UI_FOTO_GRANDE,
+               UI_FOTO_GRANDE / 2.0f, 0, UI_ALTURA);
     } else {
         circulo(fcx, fcy, UI_FOTO_GRANDE / 2.0f, COR_VERDE, 1.0f);
         char inicial[8] = {0};
@@ -804,10 +932,11 @@ static void tela_perfil(void) {
     for (int i = 0; i < p->n_cartoes; i++) {
         const UiCartao *k = &p->cartoes[i];
         int cx = x + i * passo;
+        area(cx, cy, cw, chh, UI_AREA_CARTAO, k->id);
         if (k->selecionado)
             retangulo(cx - 6, cy - 6, cw + 12, chh + 12, 13, COR_VERDE);
         if (k->capa) {
-            imagem_escalada(cx, cy, cw, chh, k->capa, UI_CAPA_L, UI_CAPA_A, 9);
+            imagem(cx, cy, cw, chh, k->capa, UI_CAPA_PX_L, UI_CAPA_PX_A, 9, 0, UI_ALTURA);
         } else {
             retangulo(cx, cy, cw, chh, 9, k->selecionado ? COR_CARTAO_SEL : COR_CARTAO);
             int ah = altura_paragrafo(cw - 20, 17, k->nome);
@@ -912,58 +1041,52 @@ static void tela_lista(void) {
         texto(x + 32, y + 54, 20, COR_TEXTO2, it->detalhe, 0);
         uint32_t cor = it->estado == 1 ? COR_VERDE_CLARO : it->estado == 2 ? COR_AVISO : COR_TEXTO3;
         circulo((float)(x + w - 40), (float)(y + h / 2), 8, cor, 1.0f);
+        area(x, y, w, h, UI_AREA_ITEM, i);
         y += h + gap;
     }
     if (g_t.detalhe[0])
         paragrafo(x, g_t.total ? y + 8 : 214, w, 22, COR_TEXTO2, g_t.detalhe, 0);
 }
 
-// Imagem RGBA w x h com cantos arredondados, cortada na faixa [clip_t, clip_b)
-static void imagem(int x, int y, int w, int h, const uint32_t *px, float raio, int clip_t, int clip_b) {
-    int j0 = y < clip_t ? clip_t : y, j1 = y + h > clip_b ? clip_b : y + h;
-    if (x < 0 || x + w > UI_LARGURA)
+// Barra de gêneros entre ZL e ZR. Se não cabem todos, anda para mostrar sempre o
+// escolhido e os vizinhos dele.
+static void filtros(const UiNuvem *n) {
+    const int x0 = 102, x1 = UI_LARGURA - 102, y = 92, h = 32, tam = 20, folga = 14, espaco = 6;
+    if (n->n_filtros < 2)
         return;
-    for (int j = j0; j < j1; j++) {
-        const uint32_t *lin = px + (size_t)(j - y) * w;
-        uint32_t *dst = g_px + (size_t)j * g_passo + x;
-        bool canto_v = j < y + raio || j >= y + h - raio;
-        for (int i = 0; i < w; i++) {
-            if (canto_v && (i < raio || i >= w - raio)) {
-                float pxf = x + i + 0.5f, pyf = j + 0.5f;
-                float cx = pxf < x + raio ? x + raio : x + w - raio;
-                float cy = pyf < y + raio ? y + raio : y + h - raio;
-                float dx = pxf - cx, dy = pyf - cy;
-                float cobre = limitar(raio + 0.5f - sqrtf(dx * dx + dy * dy));
-                if (cobre > 0)
-                    misturar(x + i, j, lin[i], cobre);
-                continue;
-            }
-            dst[i] = lin[i] | 0xFF000000u;
-        }
+    int w[UI_MAX_FILTROS], total = -espaco;
+    for (int i = 0; i < n->n_filtros; i++) {
+        w[i] = largura(tam, n->filtros[i]) + 2 * folga;
+        total += w[i] + espaco;
     }
-}
-
-// Retângulo arredondado cortado verticalmente (cartões parcialmente visíveis)
-static void retangulo_cortado(int x, int y, int w, int h, float raio, uint32_t cor, int clip_t, int clip_b) {
-    if (y >= clip_t && y + h <= clip_b) {
-        retangulo(x, y, w, h, raio, cor);
-        return;
+    static int prim;
+    const int sel = n->filtro_sel, ult = sel + 1 < n->n_filtros ? sel + 1 : sel;
+    if (prim > (sel ? sel - 1 : 0))
+        prim = sel ? sel - 1 : 0;
+    if (total <= x1 - x0)
+        prim = 0;
+    for (;; prim++) {
+        int ate = x0 - espaco;
+        for (int i = prim; i <= ult; i++)
+            ate += w[i] + espaco;
+        if (ate <= x1 || prim >= sel)
+            break;
     }
-    int j0 = y < clip_t ? clip_t : y, j1 = y + h > clip_b ? clip_b : y + h;
-    for (int j = j0; j < j1; j++)
-        for (int i = x; i < x + w; i++) {
-            float pxf = i + 0.5f, pyf = j + 0.5f;
-            float cx = pxf < x + raio ? x + raio : pxf > x + w - raio ? x + w - raio : pxf;
-            float cy = pyf < y + raio ? y + raio : pyf > y + h - raio ? y + h - raio : pyf;
-            float dx = pxf - cx, dy = pyf - cy;
-            float cobre = limitar(raio + 0.5f - sqrtf(dx * dx + dy * dy));
-            if (cobre > 0)
-                misturar(i, j, cor, cobre);
-        }
+    botao(64, y + h / 2, nome_na_entrada("ZL"));
+    area(28, y - 6, 70, h + 12, UI_AREA_BOTAO, '<');
+    botao(UI_LARGURA - 64, y + h / 2, nome_na_entrada("ZR"));
+    area(UI_LARGURA - 98, y - 6, 70, h + 12, UI_AREA_BOTAO, '>');
+    for (int i = prim, x = x0; i < n->n_filtros && x + w[i] <= x1; i++) {
+        retangulo(x, y, w[i], h, h / 2.0f, i == sel ? COR_VERDE : COR_CARTAO);
+        texto(x + folga, y + 4, tam, i == sel ? COR_ESCURO : COR_TEXTO2, n->filtros[i], 0);
+        area(x - espaco / 2, y - 6, w[i] + espaco, h + 12, UI_AREA_FILTRO, i);
+        x += w[i] + espaco;
+    }
 }
 
 static void tela_nuvem(void) {
     const UiNuvem *n = &g_t.nuvem;
+    filtros(n);
     const int ct = n->clip_topo, cb = n->clip_base;
     for (int i = 0; i < n->n_rotulos; i++) {
         const UiRotulo *r = &n->rotulos[i];
@@ -972,19 +1095,22 @@ static void tela_nuvem(void) {
     }
     for (int i = 0; i < n->n_cartoes; i++) {
         const UiCartao *c = &n->cartoes[i];
-        const int w = UI_CAPA_L, h = UI_CAPA_A;
+        const int w = n->capa_l ? n->capa_l : UI_CAPA_L, h = n->capa_a ? n->capa_a : UI_CAPA_A;
         if (c->y + h <= ct || c->y >= cb)
             continue;
+        const int de = c->y < ct ? ct : c->y, ate = c->y + h > cb ? cb : c->y + h; // só a parte que aparece
+        area(c->x, de, w, ate - de, UI_AREA_CARTAO, c->id);
         if (c->selecionado)
             retangulo_cortado(c->x - 6, c->y - 6, w + 12, h + 12, 13, COR_VERDE, ct, cb);
         if (c->capa) {
-            imagem(c->x, c->y, w, h, c->capa, 8, ct, cb);
+            imagem(c->x, c->y, w, h, c->capa, UI_CAPA_PX_L, UI_CAPA_PX_A, 8, ct, cb);
         } else { // sem capa ainda: cartão com o nome
             retangulo_cortado(c->x, c->y, w, h, 8, c->selecionado ? COR_CARTAO_SEL : COR_CARTAO, ct, cb);
-            int ah = altura_paragrafo(w - 20, 17, c->nome);
+            const int tam = w < UI_CAPA_L ? 14 : 17;
+            int ah = altura_paragrafo(w - 20, tam, c->nome);
             int ty = c->y + (h - ah) / 2;
             if (ty >= ct && ty + ah <= cb)
-                paragrafo(c->x + w / 2, ty, w - 20, 17, COR_TEXTO2, c->nome, 1);
+                paragrafo(c->x + w / 2, ty, w - 20, tam, COR_TEXTO2, c->nome, 1);
         }
     }
     if (n->aviso[0])
@@ -1055,12 +1181,21 @@ void ui_menu_video(uint32_t *pixels, int passo, const char *titulo, const char *
             retangulo(x + 23, iy + 3, w - 46, alt_item - 14, 9, COR_CARTAO_SEL);
         }
         texto(x + 48, iy + 11, 24, i == selecionado ? COR_TEXTO : COR_TEXTO2, itens[i], 0);
+        area(x + 20, iy, w - 40, alt_item, UI_AREA_ITEM, i);
     }
     preencher(x + 28, y + h - base + 4, w - 56, 1, COR_LINHA);
     rodape_em(rodape_txt, x + w - 36, y + h - base + 24);
 }
 
 // Número com vírgula decimal ("5,4")
+void ui_aviso_video(uint32_t *pixels, int passo, int y, const char *t) {
+    g_px = pixels;
+    g_passo = passo;
+    int w = largura(20, t) + 40;
+    retangulo(UI_LARGURA / 2 - w / 2, y, w, 40, 20, COR_ESCURO);
+    texto(UI_LARGURA / 2, y + 8, 20, COR_TEXTO, t, 1);
+}
+
 static void num(char *buf, size_t tam, const char *fmt, double v) {
     snprintf(buf, tam, fmt, v);
     for (char *p = buf; *p; p++)
@@ -1069,52 +1204,48 @@ static void num(char *buf, size_t tam, const char *fmt, double v) {
 }
 
 static void linha_est(int x, int y, int w, const char *rotulo, const char *valor, uint32_t cor_ponto) {
-    circulo((float)(x + 6), (float)(y + 12), 5, cor_ponto, 1.0f);
-    texto(x + 20, y, 19, COR_TEXTO2, rotulo, 0);
-    texto(x + w, y, 19, COR_TEXTO, valor, 2);
+    circulo((float)(x + 4), (float)(y + 10), 4, cor_ponto, 1.0f);
+    texto(x + 14, y, 16, COR_TEXTO2, rotulo, 0);
+    texto(x + w, y, 16, COR_TEXTO, valor, 2);
 }
 
+// Cartão estreito no canto (antes tinha 440 px, um terço da tela)
 void ui_estatisticas_video(uint32_t *pixels, int passo, const UiEstatisticas *e) {
     g_px = pixels;
     g_passo = passo;
-    const int x = 24, y = 24, w = 440, pad = 22;
-    const int h = 430;
-    retangulo(x - 1, y - 1, w + 2, h + 2, 19, COR_LINHA);
-    retangulo(x, y, w, h, 18, RGB(0x14, 0x14, 0x14));
+    const int x = 16, y = 16, w = 236, h = 300, pad = 12, passo_y = 25;
+    retangulo(x - 1, y - 1, w + 2, h + 2, 13, COR_LINHA);
+    retangulo(x, y, w, h, 12, RGB(0x14, 0x14, 0x14));
 
-    // Cabeçalho
-    logo(x + pad + 16, y + 32, 32);
-    texto(x + pad + 42, y + 18, 22, COR_TEXTO, "Estatísticas", 0);
-    char buf[96];
+    const int lx = x + pad, lw = w - 2 * pad;
+    int ly = y + 9;
+    char buf[96], a[32];
     int s = e->conectado_s > 0 ? e->conectado_s : 0;
     if (s >= 3600) snprintf(buf, sizeof buf, "há %d h %02d min", s / 3600, s % 3600 / 60);
     else if (s >= 60) snprintf(buf, sizeof buf, "há %d min", s / 60);
     else snprintf(buf, sizeof buf, "há %d s", s);
-    texto(x + w - pad, y + 21, 18, COR_TEXTO3, buf, 2);
-    preencher(x + pad, y + 60, w - 2 * pad, 1, COR_LINHA);
+    texto(lx, ly, 17, COR_TEXTO, "Estatísticas", 0);
+    texto(lx + lw, ly + 1, 15, COR_TEXTO3, buf, 2);
+    preencher(lx, ly + 28, lw, 1, COR_LINHA);
+    ly += 36;
 
-    const int lx = x + pad, lw = w - 2 * pad;
-    int ly = y + 74;
-    char a[32], b[32];
-
-    // Vídeo
-    snprintf(buf, sizeof buf, "%d×%d · %.0f quadros/s", e->largura, e->altura, e->fps);
+    snprintf(buf, sizeof buf, "%dp · %.0f fps", e->altura, e->fps);
     linha_est(lx, ly, lw, "Vídeo", buf, e->fps >= 55 ? COR_VERDE : e->fps >= 30 ? COR_AVISO : COR_ERRO);
-    ly += 32;
+    ly += passo_y;
 
     // Taxa + gráfico dos últimos 60 s
     num(a, sizeof a, "%.1f Mbps", e->mbps);
     linha_est(lx, ly, lw, "Taxa", a, e->mbps > 0.3f ? COR_VERDE : COR_AVISO);
-    ly += 32;
-    const int gx = lx, gy = ly, gw = lw, gh = 54;
-    retangulo(gx, gy, gw, gh, 8, RGB(0x1C, 0x1C, 0x1C));
+    ly += passo_y;
+    const int gx = lx, gy = ly, gw = lw, gh = 40;
+    retangulo(gx, gy, gw, gh, 6, RGB(0x1C, 0x1C, 0x1C));
     float maximo = 1.0f;
     for (int i = 0; i < e->hist_total; i++)
         if (e->hist_mbps[i] > maximo)
             maximo = e->hist_mbps[i];
     const float escala = maximo * 1.15f;
     if (e->hist_total >= 2) {
-        const int ax = gx + 8, aw = gw - 16, base_y = gy + gh - 6, alt = gh - 12;
+        const int ax = px_x(gx + 8), aw = px_x(gx + gw - 8) - ax, base_y = px_y(gy + gh - 6), alt = base_y - px_y(gy + 6);
         const float passo_x = (float)aw / (UI_HIST - 1);
         const int primeiro = UI_HIST - e->hist_total; // alinha à direita: o mais novo na borda
         float ant_y = -1;
@@ -1132,63 +1263,78 @@ void ui_estatisticas_video(uint32_t *pixels, int passo, const UiEstatisticas *e)
             // linha: preenche o vão vertical até o ponto da coluna anterior
             float y_de = ant_y < 0 ? vy : ant_y;
             float lo = y_de < vy ? y_de : vy, hi = y_de < vy ? vy : y_de;
-            for (float yy = lo - 1.0f; yy <= hi + 1.0f; yy += 1.0f) {
-                float d = yy < lo ? lo - yy : yy > hi ? yy - hi : 0;
+            for (float yy = lo - g_esc; yy <= hi + g_esc; yy += 1.0f) {
+                float d = (yy < lo ? lo - yy : yy > hi ? yy - hi : 0) / g_esc;
                 misturar(xx, (int)yy, COR_VERDE, d >= 1.0f ? 0.0f : 1.0f - d * 0.6f);
             }
             ant_y = vy;
         }
     }
-    ly += gh + 6;
-    texto(gx + 2, ly, 14, COR_TEXTO3, "últimos 60 s", 0);
-    num(a, sizeof a, "máx %.1f Mbps", maximo);
-    texto(gx + gw - 2, ly, 14, COR_TEXTO3, a, 2);
-    ly += 28;
+    ly += gh + 9;
 
-    // Decodificação
+    // O pior tempo fica por conta da cor: passou de um quadro (16,7 ms), atrasa a imagem
     num(a, sizeof a, "%.1f ms", e->decod_ms);
-    num(b, sizeof b, "%.1f", e->decod_ms_max);
-    snprintf(buf, sizeof buf, "%s · máx %s · %s", a, b, e->hardware ? "NVDEC" : "CPU");
-    linha_est(lx, ly, lw, "Decodificação", buf,
-              e->decod_ms < 12 ? COR_VERDE : e->decod_ms < 16.7f ? COR_AVISO : COR_ERRO);
-    ly += 32;
+    snprintf(buf, sizeof buf, "%s · %s", a, e->hardware ? (g_entrada == UI_SWITCH ? "NVDEC" : "placa") : "CPU");
+    linha_est(lx, ly, lw, "Decodif.", buf,
+              e->decod_ms >= 16.7f ? COR_ERRO : e->decod_ms >= 12 || e->decod_ms_max >= 16.7f ? COR_AVISO : COR_VERDE);
+    ly += passo_y;
 
-    // Tela
-    snprintf(buf, sizeof buf, "%lu pulados · %lu repetidos", e->pulados, e->repetidos);
+    snprintf(buf, sizeof buf, "%lu pulados", e->pulados);
     linha_est(lx, ly, lw, "Tela", buf, COR_VERDE);
-    ly += 32;
+    ly += passo_y;
 
-    // Áudio
     if (e->audio_ativo)
-        snprintf(buf, sizeof buf, "fila %d ms · %lu perdidos", e->audio_fila_ms, e->audio_perdidos);
+        snprintf(buf, sizeof buf, "%d ms · %lu perdidos", e->audio_fila_ms, e->audio_perdidos);
     else
         snprintf(buf, sizeof buf, "desligado");
     linha_est(lx, ly, lw, "Áudio", buf, !e->audio_ativo ? COR_ERRO : e->audio_perdidos ? COR_AVISO : COR_VERDE);
-    ly += 32;
+    ly += passo_y;
 
-    // Rede: o que faltou, o que o montador recuperou (NACK) e o que se perdeu.
-    // v0.17.0: sem a "% desordem" (na nuvem passava de 25% sem problema nenhum)
-    snprintf(buf, sizeof buf, "%lu faltaram · %lu reenv. · %lu perdas", e->rede_faltaram, e->rede_recuperados,
-             e->rede_quadros_perdidos);
+    // Pacotes que faltaram (quase todos o montador recupera, por NACK) e quadros perdidos de vez
+    snprintf(buf, sizeof buf, "%lu falhas · %lu perdas", e->rede_faltaram, e->rede_quadros_perdidos);
     linha_est(lx, ly, lw, "Rede", buf, e->rede_quadros_perdidos ? COR_AVISO : COR_VERDE);
-    ly += 32;
+    ly += passo_y;
 
-    // Conexão
     bool ka_ok = e->keepalive_status >= 200 && e->keepalive_status < 300;
     if (e->keepalive_status < 0)
-        snprintf(buf, sizeof buf, "aguardando o 1º keepalive");
+        snprintf(buf, sizeof buf, "aguardando");
     else if (ka_ok)
-        snprintf(buf, sizeof buf, "ativa · keepalive há %d s", e->keepalive_ha_s);
+        snprintf(buf, sizeof buf, "ativa");
     else
-        snprintf(buf, sizeof buf, "keepalive falhou (HTTP %ld)", e->keepalive_status);
+        snprintf(buf, sizeof buf, "falhou (HTTP %ld)", e->keepalive_status);
     linha_est(lx, ly, lw, "Sessão", buf, e->keepalive_status < 0 ? COR_TEXTO3 : ka_ok ? COR_VERDE : COR_ERRO);
-    ly += 36;
+    ly += passo_y;
 
-    preencher(x + pad, ly, w - 2 * pad, 1, COR_LINHA);
-    texto(x + w / 2, ly + 10, 16, COR_TEXTO3, "Segure + e − por 1 s para o menu", 1);
+    texto(x + w / 2, ly + 1, 14, COR_TEXTO3, g_entrada == UI_SWITCH ? "Segure + e −: menu" : "F3 esconde", 1);
+}
+
+void ui_definir_saida(int largura_px, int altura_px) {
+    if (largura_px < 1 || altura_px < 1 || (largura_px == g_larg && altura_px == g_alt))
+        return;
+    g_larg = largura_px;
+    g_alt = altura_px;
+    const float antes = g_esc;
+    g_esc = fminf((float)g_larg / UI_LARGURA, (float)g_alt / UI_ALTURA);
+    g_mx = (g_larg / g_esc - UI_LARGURA) / 2;
+    g_my = (g_alt / g_esc - UI_ALTURA) / 2;
+    if (g_esc == antes)
+        return;
+    // Letras e logos guardados são do tamanho antigo
+    for (int i = 0; i < CACHE; i++)
+        stbtt_FreeBitmap(g_cache[i].bmp, NULL);
+    memset(g_cache, 0, sizeof g_cache);
+    for (int i = 0; i < LOGO_CACHE; i++)
+        free(g_logos[i].px);
+    memset(g_logos, 0, sizeof g_logos);
+}
+
+void ui_ponto(float px, float py, int *x, int *y) {
+    *x = (int)floorf(px / g_esc - g_mx);
+    *y = (int)floorf(py / g_esc - g_my);
 }
 
 void ui_renderizar(uint32_t *pixels, int passo, double t) {
+    ui_areas_limpar();
     g_px = pixels;
     g_passo = passo;
     fundo();
@@ -1273,7 +1419,7 @@ void ui_desenhar(void) {
     ui_renderizar(px, (int)(passo / sizeof(uint32_t)), t);
     framebufferEnd(&g_fb);
 }
-#else
+#elif !defined(NX_LINUX) // no Linux estas ficam em linux/janela.c
 bool ui_iniciar(void) { return false; }
 void ui_encerrar(void) {}
 bool ui_ativa(void) { return false; }

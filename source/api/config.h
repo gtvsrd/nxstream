@@ -72,8 +72,21 @@
 #define CATALOGO_IDIOMA          "pt-BR"
 #define CATALOGO_URL_PRODUTOS \
     "https://catalog.gamepass.com/v3/products?market=" CATALOGO_MERCADO "&language=" CATALOGO_IDIOMA \
-    "&hydration=RemoteHighSapphire0"
+    "&hydration=RemoteLowJade0" // só nome, editora, gêneros e imagens: ~18 KB por lote, contra ~210 KB do High
+// "Adicionados recentemente" (v0.19.0): só os productIds, ~1 KB
+#define CATALOGO_URL_NOVIDADES \
+    "https://catalog.gamepass.com/sigls/v2?id=f13cf6b4-57e6-4459-89df-6aec18cf0538&market=" CATALOGO_MERCADO \
+    "&language=" CATALOGO_IDIOMA
 #define CATALOGO_LOTE            100   // productIds por consulta (limite do serviço)
+// Quase sempre um dos lotes demora ~10 s para o servidor montar. Na 1ª abertura a
+// grade não espera por ele: aparece com os que vieram e completa por trás.
+#define CATALOGO_PRAZO_S         3
+// Lotes pedidos ao mesmo tempo. No Switch, um por vez: poucos sockets e pouca memória
+#ifdef __SWITCH__
+#define CATALOGO_PARALELO        1
+#else
+#define CATALOGO_PARALELO        8
+#endif
 
 // Token de transferência para o console (enviado em /connect)
 #define MS_URL_LIVE_TOKEN   "https://login.live.com/oauth20_token.srf"
@@ -86,11 +99,13 @@
 #define NX_OS_RESOLUCAO     "android"
 
 // Identificação do cliente enviada à API de streaming
-#define NX_DEVICE_INFO \
+// Linux: o monitor aproveita a resolução maior; xapi.c escolhe entre os dois.
+#define NX_DEVICE_INFO NX_DEVICE_INFO_DE(NX_OS_RESOLUCAO)
+#define NX_DEVICE_INFO_DE(sistema) \
     "{\"appInfo\":{\"env\":{\"clientAppId\":\"www.xbox.com\",\"clientAppType\":\"browser\"," \
     "\"clientAppVersion\":\"21.1.98\",\"clientSdkVersion\":\"8.5.3\",\"httpEnvironment\":\"prod\"," \
     "\"sdkInstallId\":\"\"}},\"dev\":{\"hw\":{\"make\":\"Microsoft\",\"model\":\"unknown\"," \
-    "\"sdktype\":\"web\"},\"os\":{\"name\":\"" NX_OS_RESOLUCAO "\",\"ver\":\"22631.2715\",\"platform\":\"desktop\"}," \
+    "\"sdktype\":\"web\"},\"os\":{\"name\":\"" sistema "\",\"ver\":\"22631.2715\",\"platform\":\"desktop\"}," \
     "\"displayInfo\":{\"dimensions\":{\"widthInPixels\":1920,\"heightInPixels\":1080}," \
     "\"pixelDensity\":{\"dpiX\":2,\"dpiY\":2}},\"browser\":{\"browserName\":\"chrome\",\"browserVersion\":\"131.0\"}}}"
 

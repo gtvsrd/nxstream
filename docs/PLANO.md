@@ -1,6 +1,6 @@
 # Plano do projeto
 
-## Situação atual (16/12/2026)
+## Situação atual (27/12/2026)
 
 > Parte do trabalho das fases 2c.3 a 4 foi feita numa conversa do Claude que era do blog (Arcar.se). Este resumo junta tudo aqui, para a conversa do NXStream continuar.
 
@@ -19,6 +19,16 @@
 - **v0.11.1**: carga da nuvem mais rápida (gzip, nomes no SD): 2ª abertura em 5,7 s.
 - **v0.11.4**: grava no log o motivo quando o Xbox encerra a conexão.
 - **v0.14.0**: xCloud fase X4 (experimento): depois de uma queda, tenta voltar à mesma sessão da nuvem antes de abrir uma nova.
+- **v0.19.4** (27/12): "Tamanho das capas" nas Configurações (9, 7 ou 5 por linha na aba Nuvem) e ícone do PC sem borda.
+- **v0.19.3** (27/12): borda do ícone do PC cinza-escura, na mesma espessura fina.
+- **v0.19.2** (27/12): borda do ícone do PC mais fina e em tons escuros.
+- **v0.19.1** (27/12): ícone do PC com as bordas na cor oposta: vermelho com borda verde, verde com borda vermelha.
+- **v0.19.0** (27/12): barra de categorias na aba Nuvem (ZL/ZR, LT/RT, PgUp/PgDn, toque ou mouse): todos, adicionados recentemente ao Game Pass e gêneros. A busca procura dentro da categoria.
+- **v0.18.4** (27/12): controle sempre a 60 envios por segundo também no Linux. Mandar cada mudança na hora (até ~120 por segundo) fazia os botões falharem no Elden Ring; com o ritmo fixo voltaram a responder.
+- **v0.18.3** (27/12): no Linux, o log conta cada botão apertado e enviado ao Xbox; `--ritmo-fixo` manda o controle a 60 por segundo, para comparar.
+- **v0.18.2** (27/12): direcional em cruz no Linux: trocar de lado não manda mais os dois lados juntos, e soltar vale já no primeiro envio.
+- **v0.18.1** (27/12): no Linux, um controle ligado com o app já aberto não aparece mais com os analógicos no canto; o log mostra o alcance de cada analógico e os apertos do direcional.
+- **v0.18.0** (27/12): versão para Linux com as mesmas funções (`source/linux/`). Toque na tela do Switch e mouse no PC em todas as telas e menus. No PC, as telas são desenhadas no tamanho da janela, sem faixas pretas. Lista da nuvem em paralelo, painel de estatísticas mais estreito (F3 no PC) e ícone do PC transparente.
 - **v0.17.0** (16/12): melhorias do log de 28/11 a 12/12. Áudio: a fila acompanha a oscilação da rede (40 a 150 ms), espera encher depois de esvaziar e refaz pacotes perdidos com a correção do Opus (FEC); antes, à noite na nuvem, 91 s de som cortados em 44 min. Fechar pelo HOME encerra a sessão antes de sair. Estatísticas de rede sem a "desordem" da nuvem (~28% dos pacotes, sem prejuízo); contagem de vibração por conexão.
 - **v0.16.3**: o app parou de vez com a v0.16.2: o pedido de quadro-chave passa a sair da thread principal, com intervalos maiores; buffer do log fora da pilha.
 - **v0.16.2**: imagem parada por muito tempo depois de perdas na rede (Balatro na nuvem, 09/12): o pedido de quadro-chave se repete a cada 0,5 s e vai também pelo canal control.

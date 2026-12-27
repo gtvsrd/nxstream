@@ -11,9 +11,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <switch.h>
 
+// Cada capa leva ~0,5 s para chegar, quase tudo espera do servidor: no PC, várias juntas
+#ifdef __SWITCH__
 #define SLOTS     64    // capas na memória (~115 KB cada)
 #define THREADS   2
+#else
+#define SLOTS     160   // ~460 KB cada
+#define THREADS   12
+#endif
 #define VALIDADE  30    // quadros sem ser pedida: deixa de buscar
 #define ARQ_MAX   (512 * 1024)
 
@@ -25,6 +32,7 @@ typedef struct {
     char url[160];
     uint32_t *px;
     unsigned long usado; // último quadro em que foi pedida
+    int ordem;           // e a vez dela nesse quadro: as visíveis são pedidas primeiro
 } Slot;
 
 static Slot g_slots[SLOTS];
@@ -34,6 +42,7 @@ static pthread_t g_threads[THREADS];
 static int g_n_threads;
 static bool g_parar;
 static unsigned long g_quadro = 1000;
+static int g_ordem;
 static struct { unsigned long sd, rede, falhas; } g_est;
 
 static char *ler(const char *caminho, size_t *tam) {
@@ -68,14 +77,18 @@ static void gravar(const char *caminho, const char *dados, size_t tam) {
 // SD ou rede -> RGBA. NULL = não deu.
 static uint32_t *carregar(const char *id, const char *url) {
     char caminho[128];
+#ifdef __SWITCH__
     snprintf(caminho, sizeof caminho, "%s/%s.jpg", NX_PASTA_CAPAS, id);
+#else // com o dobro do detalhe (v0.18.0): as guardadas antes não servem
+    snprintf(caminho, sizeof caminho, "%s/%s-2x.jpg", NX_PASTA_CAPAS, id);
+#endif
     size_t tam = 0;
     char *dados = ler(caminho, &tam);
     bool do_sd = dados != NULL;
     if (!dados && url[0]) {
         // O servidor de imagens da loja redimensiona: pede já no tamanho da tela
         char u[256];
-        snprintf(u, sizeof u, "%s?w=%d&h=%d&format=jpg&q=85", url, UI_CAPA_L, UI_CAPA_A);
+        snprintf(u, sizeof u, "%s?w=%d&h=%d&format=jpg&q=85", url, UI_CAPA_PX_L, UI_CAPA_PX_A);
         HttpResposta r;
         if (http_requisicao(HTTP_GET, u, NULL, NULL, &r) && r.status == 200 && r.corpo && r.tamanho) {
             dados = malloc(r.tamanho);
@@ -88,9 +101,14 @@ static uint32_t *carregar(const char *id, const char *url) {
         }
         http_resposta_liberar(&r);
     }
-    uint32_t *px = dados ? ui_decodificar_capa((const uint8_t *)dados, tam, UI_CAPA_L, UI_CAPA_A) : NULL;
-    if (px && !do_sd)
+    uint32_t *px = dados ? ui_decodificar_capa((const uint8_t *)dados, tam, UI_CAPA_PX_L, UI_CAPA_PX_A) : NULL;
+    if (px && !do_sd) {
         gravar(caminho, dados, tam); // só guarda o que decodificou
+#ifndef __SWITCH__
+        snprintf(caminho, sizeof caminho, "%s/%s.jpg", NX_PASTA_CAPAS, id);
+        remove(caminho); // a pequena, de antes da v0.18.0
+#endif
+    }
     free(dados);
     pthread_mutex_lock(&g_trava);
     if (!px)
@@ -107,11 +125,12 @@ static void *trabalhar(void *arg) {
     (void)arg;
     pthread_mutex_lock(&g_trava);
     while (!g_parar) {
-        // O pedido mais recente primeiro (o que está na tela agora)
+        // O pedido mais recente primeiro (o que está na tela agora), na ordem da tela
         Slot *melhor = NULL;
         for (int i = 0; i < SLOTS; i++) {
             Slot *s = &g_slots[i];
-            if (s->estado == PEDIDO && s->usado + VALIDADE >= g_quadro && (!melhor || s->usado > melhor->usado))
+            if (s->estado == PEDIDO && s->usado + VALIDADE >= g_quadro && 
+                (!melhor || s->usado > melhor->usado || (s->usado == melhor->usado && s->ordem < melhor->ordem)))
                 melhor = s;
         }
         if (!melhor) {
@@ -173,6 +192,7 @@ void capas_encerrar(void) {
 void capas_novo_quadro(void) {
     pthread_mutex_lock(&g_trava);
     g_quadro++;
+    g_ordem = 0;
     pthread_mutex_unlock(&g_trava);
 }
 
@@ -187,6 +207,7 @@ const uint32_t *capas_pegar(const char *produto_id, const char *url) {
         if (s->estado != VAZIO && !strcmp(s->id, produto_id)) {
             bool reviver = s->estado == PEDIDO && s->usado + VALIDADE < g_quadro;
             s->usado = g_quadro;
+            s->ordem = g_ordem++;
             if (s->estado == PRONTO)
                 px = s->px;
             if (reviver)
@@ -211,6 +232,7 @@ const uint32_t *capas_pegar(const char *produto_id, const char *url) {
         snprintf(livre->id, sizeof livre->id, "%s", produto_id);
         snprintf(livre->url, sizeof livre->url, "%s", url ? url : "");
         livre->usado = g_quadro;
+        livre->ordem = g_ordem++;
         pthread_cond_signal(&g_sinal);
     }
     pthread_mutex_unlock(&g_trava);
