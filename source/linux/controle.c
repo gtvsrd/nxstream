@@ -262,8 +262,14 @@ void controle_atualizar(bool foco) {
         g_esperar_soltar = true; // apertado antes de a janela ganhar o foco
     g_foco = foco;
     g_mudou |= memcmp(&s, &g_estado, sizeof s) != 0;
+    // Só o que foi apertado agora: um botão já enviado e solto não pode ir de novo.
+    // No direcional vale o último lado; somar dois toques daria uma diagonal falsa.
+    const uint16_t cruz = XB_CIMA | XB_BAIXO | XB_ESQUERDA | XB_DIREITA;
+    const uint16_t novos = s.botoes & (uint16_t)~g_estado.botoes;
+    if (s.botoes & cruz)
+        g_apertados &= (uint16_t)~cruz;
+    g_apertados |= novos;
     g_estado = s;
-    g_apertados |= s.botoes;
 }
 
 u64 controle_botoes(void) {
@@ -303,7 +309,7 @@ void controle_ler(PadState *pad, EstadoControle *saida) {
         saida->botoes &= (uint16_t)~combo; // os dois juntos abrem o menu do app: não chegam ao jogo
     if (!g_foco || g_esperar_soltar)
         memset(saida, 0, sizeof *saida);
-    if (!g_estado.botoes) // só depois de zerar: g_apertados ainda traz o botão que acabou de ser solto
+    if (!g_estado.botoes) // só depois de zerar: g_apertados pode trazer um botão apertado e solto na espera
         g_esperar_soltar = false;
 }
 

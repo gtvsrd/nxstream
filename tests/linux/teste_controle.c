@@ -262,6 +262,29 @@ int main(void) {
     controle_ler(NULL, &c);
     conferir(c.botoes == 0, "e vale uma vez so");
 
+    // Direcional em cruz: trocar de lado não pode mandar os dois lados juntos
+    #define CRUZ(b, v) (SDL_SetJoystickVirtualButton(j, SDL_GAMEPAD_BUTTON_DPAD_##b, v), SDL_UpdateJoysticks(), \
+                        controle_atualizar(true))
+    CRUZ(LEFT, true);
+    controle_ler(NULL, &c);
+    controle_atualizar(true); // continua segurado até trocar, como na leitura a cada 1 ms
+    CRUZ(LEFT, false);
+    CRUZ(DOWN, true);
+    controle_ler(NULL, &c);
+    conferir(c.botoes == XB_BAIXO, "cruz: esquerda para baixo manda so baixo");
+    controle_atualizar(true);
+    CRUZ(DOWN, false);
+    controle_ler(NULL, &c);
+    conferir(c.botoes == 0, "cruz: solta na hora");
+    CRUZ(LEFT, true); CRUZ(LEFT, false); CRUZ(RIGHT, true); CRUZ(RIGHT, false); // tudo entre dois envios
+    controle_ler(NULL, &c);
+    conferir(c.botoes == XB_DIREITA, "cruz: dois toques entre envios, vale o ultimo");
+    CRUZ(UP, true); CRUZ(RIGHT, true);
+    controle_ler(NULL, &c);
+    conferir(c.botoes == (XB_CIMA | XB_DIREITA), "cruz: diagonal de verdade continua");
+    CRUZ(UP, false); CRUZ(RIGHT, false);
+    controle_ler(NULL, &c);
+
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTX, 32767);
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_LEFTY, -32768); // para cima, na SDL
     SDL_SetJoystickVirtualAxis(j, SDL_GAMEPAD_AXIS_RIGHTY, 32767); // para baixo
