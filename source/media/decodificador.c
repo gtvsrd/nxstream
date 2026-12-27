@@ -24,6 +24,7 @@ typedef struct {
     size_t   tamanho;
     bool     chave;
     uint32_t rtp;     // timestamp RTP do quadro (volta no quadro decodificado, em pts)
+    u64      chegou;  // quando o quadro ficou completo (Linux: medida do atraso até a tela)
 } Item;
 
 static pthread_mutex_t g_trava = PTHREAD_MUTEX_INITIALIZER;
@@ -89,7 +90,7 @@ void decod_enviar(const uint8_t *dados, size_t tamanho, bool quadro_chave, uint3
     if (quadro_chave)
         g_esperando_chave = false;
     int pos = (g_inicio + g_quantos) % FILA_TAMANHO;
-    g_fila[pos] = (Item){copia, tamanho, quadro_chave, rtp};
+    g_fila[pos] = (Item){copia, tamanho, quadro_chave, rtp, armGetSystemTick()};
     g_quantos++;
     g_estado.fila = g_quantos;
     pthread_cond_signal(&g_tem_item);
@@ -138,10 +139,12 @@ static void esvaziar_prontos_trancado(void) {
 }
 
 static void entregar_para_tela(void) {
+#ifdef __SWITCH__
     if (g_quadro->format != AV_PIX_FMT_NVTEGRA) { // pela CPU: a tela só desenha os do NVDEC
         av_frame_unref(g_quadro);
         return;
     }
+#endif
     AVFrame *f = av_frame_alloc();
     if (!f) {
         av_frame_unref(g_quadro);
@@ -181,6 +184,9 @@ static void decodificar(Item *item) {
             if (primeiro)
                 LOG("decod: primeiro quadro decodificado %dx%d (%s)", g_quadro->width, g_quadro->height,
                     nome ? nome : "?");
+#ifndef __SWITCH__
+            g_quadro->pkt_dts = (int64_t)item->chegou; // janela.c mede o atraso até a tela
+#endif
             entregar_para_tela();
         }
     }
@@ -229,6 +235,7 @@ static void *thread_decodificacao(void *arg) {
     return NULL;
 }
 
+#ifdef __SWITCH__
 static enum AVPixelFormat escolher_formato(AVCodecContext *ctx, const enum AVPixelFormat *formatos) {
     (void)ctx;
     for (const enum AVPixelFormat *f = formatos; *f != AV_PIX_FMT_NONE; f++)
@@ -238,6 +245,7 @@ static enum AVPixelFormat escolher_formato(AVCodecContext *ctx, const enum AVPix
         av_get_pix_fmt_name(formatos[0]) ? av_get_pix_fmt_name(formatos[0]) : "?");
     return formatos[0];
 }
+#endif
 
 bool decod_iniciar(void) {
     decod_encerrar();
@@ -260,7 +268,9 @@ bool decod_iniciar(void) {
         return false;
     }
 
-    int rc = av_hwdevice_ctx_create(&g_dispositivo, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0);
+    int rc;
+#ifdef __SWITCH__
+    rc = av_hwdevice_ctx_create(&g_dispositivo, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0);
     if (rc < 0) {
         char texto[AV_ERROR_MAX_STRING_SIZE];
         av_strerror(rc, texto, sizeof texto);
@@ -270,13 +280,21 @@ bool decod_iniciar(void) {
         g_ctx->get_format = escolher_formato;
         g_estado.hardware = true;
     }
+#endif
 
     // Quadros presos fora do decodificador: o que está na tela e o que espera por ela
     g_ctx->extra_hw_frames = PRONTOS_MAX + 2; // fila da tela + o que está na tela + folga
     // Streaming: entregar cada quadro assim que possível, sem acumular
     g_ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
     g_ctx->flags2 |= AV_CODEC_FLAG2_FAST;
+#ifdef __SWITCH__
     g_ctx->thread_count = 1;
+#else
+    // Linux (protótipo): pela CPU. Threads por fatia dividem o mesmo quadro e não
+    // somam atraso (as threads por quadro atrasariam um quadro por thread).
+    g_ctx->thread_type = FF_THREAD_SLICE;
+    g_ctx->thread_count = 4;
+#endif
 
     rc = avcodec_open2(g_ctx, codec, NULL);
     if (rc < 0) {

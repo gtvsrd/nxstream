@@ -159,6 +159,21 @@ make -C tests                 # parser and RTP assembler tests on the PC
 make -C tests/ui              # renders the interface screens to images on the PC
 ```
 
+## Linux (prototype)
+
+An early Linux port shares the sign-in, API and WebRTC code with the Switch version. So far it signs in, lists your consoles and plays them with video, sound, controller and rumble; **cloud gaming, settings and automatic reconnection are not there yet**.
+
+Requires SDL3, FFmpeg, Opus, libcurl, OpenSSL and the usual build tools (gcc, make, python3, autoconf, automake, libtool, pkg-config).
+
+```sh
+sh scripts/compilar-deps-linux.sh     # once: builds libdatachannel into deps/linux
+make -f Makefile.linux                # produces ./nxstream-linux
+make -f Makefile.linux testar         # end-to-end video, sound and controller test, no Xbox needed
+./nxstream-linux                      # best quality the console offers; add --720p on slow networks
+```
+
+While playing: **F11** toggles full screen; **Esc**, or holding **View + Menu** on the controller, disconnects. While its window has focus, NXStream takes the controller for itself, so Steam and the desktop do not react to it. Bluetooth headphones add their own sound delay (often 150 ms or more). Sign-in and log are kept in `~/.local/share/nxstream`.
+
 ## Built with
 
 [libnx](https://github.com/switchbrew/libnx) · [libdatachannel](https://github.com/paullouisageneau/libdatachannel) (WebRTC, ported to the Switch) · [mbedTLS](https://github.com/Mbed-TLS/mbedtls) · [FFmpeg](https://ffmpeg.org/) with NVDEC · [deko3d](https://github.com/devkitPro/deko3d) · [libopus](https://opus-codec.org/) · [libcurl](https://curl.se/) · [cJSON](https://github.com/DaveGamble/cJSON) · [stb_truetype and stb_image](https://github.com/nothings/stb)

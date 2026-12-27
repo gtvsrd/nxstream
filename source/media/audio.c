@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <switch.h>
+#ifndef __SWITCH__
+#include <SDL3/SDL.h>
+#endif
 
 #include "core/log.h"
 #include "media/jitter.h"
@@ -21,7 +24,11 @@
 
 #define TAXA        48000
 #define CANAIS      2
+#ifdef __SWITCH__
 #define BLOCO       960                    // 20 ms por bloco de saída
+#else
+#define BLOCO       480                    // 10 ms: menos som parado depois da fila
+#endif
 #define NUM_BLOCOS  3                      // blocos na fila do audout
 #define FILA_MAX    (TAXA * 2 / 5)         // 400 ms de capacidade
 // Fila de áudio (v0.8.2): os relógios do Xbox e do Switch não andam iguais, então a
@@ -30,7 +37,11 @@
 // o que não se percebe. Só um acúmulo grande (rede entregando tudo de uma vez) é cortado.
 // v0.17.0: o alvo deixou de ser fixo em 40 ms e acompanha a oscilação da rede
 // (media/jitter.h, de 40 a 150 ms); o corte fica 120 ms acima do alvo.
+#ifdef __SWITCH__
 #define FILA_FAIXA  (TAXA * 20 / 1000)     // +-20 ms em volta do alvo: velocidade normal
+#else
+#define FILA_FAIXA  (TAXA * 10 / 1000)     // mais perto do alvo: som mais em dia com a imagem
+#endif
 #define FILA_LONGE  (TAXA * 60 / 1000)     // 60 ms acima do alvo: 2% mais rápido
 #define FILA_FOLGA_CORTE (TAXA * 120 / 1000)
 #define MAX_QUADRO  5760                   // 120 ms (maior quadro Opus)
@@ -38,7 +49,9 @@
 static pthread_mutex_t g_trava = PTHREAD_MUTEX_INITIALIZER;
 static AudioEstado g_estado;
 static bool g_rodando;
+#ifdef __SWITCH__
 static pthread_t g_thread;
+#endif
 
 // Fila circular de amostras (pares L/R int16)
 static int16_t g_fila[FILA_MAX * CANAIS];
@@ -56,9 +69,13 @@ static uint32_t g_ssrc;
 static unsigned long g_outros_pt; // pacotes que não são Opus (payload diferente de 111)
 static int16_t g_pcm[MAX_QUADRO * CANAIS];
 
+#ifdef __SWITCH__
 static void *g_mem_saida;                  // blocos do audout (alinhados a 0x1000)
 static AudioOutBuffer g_blocos[NUM_BLOCOS];
 static bool g_audout;
+#else
+static SDL_AudioStream *g_saida;           // saída padrão do sistema
+#endif
 
 #if defined(TEM_LIBOPUS)
 static OpusDecoder *g_opus;
@@ -273,6 +290,30 @@ static void preencher(int16_t *saida) {
     if (n < BLOCO) memset(saida + n * 2, 0, (size_t)(BLOCO - n) * CANAIS * sizeof(int16_t));
 }
 
+#ifndef __SWITCH__
+// A SDL pede som numa thread própria: responde em blocos de 10 ms
+static void SDLCALL ao_pedir_som(void *u, SDL_AudioStream *saida, int falta, int total) {
+    (void)u; (void)total;
+    int16_t bloco[BLOCO * CANAIS];
+    for (; falta > 0; falta -= (int)sizeof bloco) {
+        preencher(bloco);
+        SDL_PutAudioStreamData(saida, bloco, sizeof bloco);
+    }
+}
+
+static bool abrir_saida(void) {
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "480"); // 10 ms no dispositivo
+    SDL_AudioSpec formato = {SDL_AUDIO_S16, CANAIS, TAXA};
+    g_saida = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &formato, ao_pedir_som, NULL);
+    if (!g_saida || !SDL_ResumeAudioStreamDevice(g_saida)) {
+        LOG("audio: a saida de som nao abriu: %s", SDL_GetError());
+        return false;
+    }
+    const char *nome = SDL_GetAudioDeviceName(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK);
+    LOG("audio: saindo por %s", nome ? nome : "(saida padrao)");
+    return true;
+}
+#else
 static void *thread_saida(void *arg) {
     (void)arg;
     while (g_rodando) {
@@ -286,6 +327,7 @@ static void *thread_saida(void *arg) {
     }
     return NULL;
 }
+#endif
 
 bool audio_iniciar(void) {
     audio_encerrar();
@@ -328,6 +370,16 @@ bool audio_iniciar(void) {
     snprintf(g_estado.descricao, sizeof g_estado.descricao, "FFmpeg %s", codec->name);
 #endif
 
+#ifndef __SWITCH__
+    if (!abrir_saida()) {
+        audio_encerrar();
+        return false;
+    }
+    g_rodando = true;
+    g_estado.ativo = true;
+    LOG("audio: pronto (%s, saida %s)", g_estado.descricao, SDL_GetCurrentAudioDriver());
+    return true;
+#else
     // Saída de áudio do Switch: 48 kHz, 2 canais, 16 bits
     Result rc = audoutInitialize();
     if (R_FAILED(rc)) {
@@ -374,6 +426,7 @@ bool audio_iniciar(void) {
     LOG("audio: pronto (%s, saida %u Hz, %u canais, blocos de %d ms)", g_estado.descricao, audoutGetSampleRate(),
         audoutGetChannelCount(), BLOCO * 1000 / TAXA);
     return true;
+#endif
 }
 
 void audio_ler(AudioEstado *c) {
@@ -388,6 +441,10 @@ void audio_ler(AudioEstado *c) {
 void audio_encerrar(void) {
     bool tinha = g_rodando;
     g_rodando = false;
+#ifndef __SWITCH__
+    SDL_DestroyAudioStream(g_saida); // fecha o dispositivo; ao_pedir_som não roda mais
+    g_saida = NULL;
+#else
     if (tinha) pthread_join(g_thread, NULL);
     if (g_audout) {
         audoutStopAudioOut();
@@ -396,6 +453,7 @@ void audio_encerrar(void) {
     }
     free(g_mem_saida);
     g_mem_saida = NULL;
+#endif
 #if defined(TEM_LIBOPUS)
     if (g_opus) opus_decoder_destroy(g_opus);
     g_opus = NULL;

@@ -49,6 +49,9 @@ void ui_lista(const char *titulo, const char *subtitulo, const UiItem *itens, in
 
 // Gamertag mostrada no cabeçalho de todas as telas ("" ou NULL = nenhuma).
 void ui_definir_conta(const char *gamertag);
+// Linux: com true, as teclas do rodapé (Enter, Esc, F5, Del) aparecem como os
+// botões do controle que fazem o mesmo (A, B, X, Y)
+void ui_definir_controle(bool sim);
 
 // Foto do perfil no cabeçalho (v0.13.1): RGBA UI_FOTO x UI_FOTO, ou NULL para
 // voltar à inicial da gamertag. A tela guarda só o ponteiro.

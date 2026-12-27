@@ -86,11 +86,13 @@
 #define NX_OS_RESOLUCAO     "android"
 
 // Identificação do cliente enviada à API de streaming
-#define NX_DEVICE_INFO \
+// Linux: o monitor aproveita a resolução maior; xapi.c escolhe entre os dois.
+#define NX_DEVICE_INFO NX_DEVICE_INFO_DE(NX_OS_RESOLUCAO)
+#define NX_DEVICE_INFO_DE(sistema) \
     "{\"appInfo\":{\"env\":{\"clientAppId\":\"www.xbox.com\",\"clientAppType\":\"browser\"," \
     "\"clientAppVersion\":\"21.1.98\",\"clientSdkVersion\":\"8.5.3\",\"httpEnvironment\":\"prod\"," \
     "\"sdkInstallId\":\"\"}},\"dev\":{\"hw\":{\"make\":\"Microsoft\",\"model\":\"unknown\"," \
-    "\"sdktype\":\"web\"},\"os\":{\"name\":\"" NX_OS_RESOLUCAO "\",\"ver\":\"22631.2715\",\"platform\":\"desktop\"}," \
+    "\"sdktype\":\"web\"},\"os\":{\"name\":\"" sistema "\",\"ver\":\"22631.2715\",\"platform\":\"desktop\"}," \
     "\"displayInfo\":{\"dimensions\":{\"widthInPixels\":1920,\"heightInPixels\":1080}," \
     "\"pixelDensity\":{\"dpiX\":2,\"dpiY\":2}},\"browser\":{\"browserName\":\"chrome\",\"browserVersion\":\"131.0\"}}}"
 

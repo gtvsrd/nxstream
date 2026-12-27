@@ -1,0 +1,67 @@
+# NXStream para Linux (protótipo). O Makefile principal continua sendo o do Switch.
+#
+#   sh scripts/compilar-deps-linux.sh   uma vez: libdatachannel em deps/linux
+#   make -f Makefile.linux              gera ./nxstream-linux
+#   make -f Makefile.linux testar       conexão, vídeo, som e controle, sem Xbox
+CC       ?= gcc
+CXX      ?= g++
+BUILD    := build-linux
+ALVO     := nxstream-linux
+VERSAO   := $(shell sed -n 's/^APP_VERSION := //p' Makefile)
+PACOTES  := sdl3 libavcodec libavutil libcurl openssl opus
+DEPS     := deps/linux
+
+COMUNS := source/api/xapi.c source/api/xapi_parse.c \
+          source/auth/auth.c source/auth/auth_parse.c source/auth/auth_store.c \
+          source/core/http.c source/core/log.c source/core/terminar.cpp \
+          source/input/pacote_input.c source/input/vibracao.c \
+          source/media/decodificador.c source/media/h264_info.c \
+          source/net/conexao.c source/net/montador.c source/net/rtc_comum.c \
+          source/linux/controle.c source/media/audio.c source/media/jitter.c third_party/cjson/cJSON.c
+APP    := source/linux/main.c source/linux/janela.c source/ui/tela.c
+
+obj = $(patsubst %,$(BUILD)/%.o,$(1))
+
+# source/linux/include tem o switch.h mínimo
+CPPFLAGS += -Isource/linux/include -Isource -Ithird_party/cjson -I$(DEPS)/include \
+            -D_GNU_SOURCE -DTEM_LIBOPUS -DAPP_VERSION=\"$(VERSAO)\" $(shell pkg-config --cflags $(PACOTES)) -MMD -MP
+CFLAGS   ?= -O2 -g
+CFLAGS   += -Wall -pthread
+LIBS_RTC := $(addprefix $(DEPS)/lib/,libdatachannel.a libusrsctp.a libsrtp2.a libjuice.a)
+LDLIBS   += $(LIBS_RTC) $(shell pkg-config --libs $(PACOTES)) -lm -pthread
+
+.PHONY: all testar clean
+all: $(ALVO)
+
+$(ALVO): $(call obj,$(COMUNS) $(APP)) $(LIBS_RTC)
+	$(CXX) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
+
+$(BUILD)/teste_%: $(call obj,$(COMUNS)) $(BUILD)/tests/linux/teste_%.c.o $(LIBS_RTC)
+	$(CXX) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LDLIBS)
+
+$(BUILD)/%.c.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/%.cpp.o: %.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(CFLAGS) -fno-rtti -fno-exceptions -c -o $@ $<
+
+# Vídeo de teste no formato do Xbox (H.264 Main, Annex B, sem quadros B)
+$(BUILD)/teste.h264:
+	@mkdir -p $(@D)
+	ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=60:d=3 -c:v libx264 -profile:v main \
+		-preset veryfast -tune zerolatency -g 60 -b:v 8M -pix_fmt yuv420p \
+		-bsf:v h264_metadata=aud=insert -f h264 $@
+
+.PRECIOUS: $(BUILD)/tests/linux/%.c.o
+
+testar: $(BUILD)/teste_conexao $(BUILD)/teste_controle $(BUILD)/teste.h264
+	$(BUILD)/teste_controle
+	$(BUILD)/teste_conexao $(BUILD)/teste.h264
+	$(BUILD)/teste_conexao $(BUILD)/teste.h264 perda
+
+clean:
+	rm -rf $(BUILD) $(ALVO)
+
+-include $(shell find $(BUILD) -name '*.d' 2>/dev/null)

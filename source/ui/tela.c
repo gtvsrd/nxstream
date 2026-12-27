@@ -565,7 +565,26 @@ static bool ombro(const char *nome) {
     return !strcmp(nome, "L") || !strcmp(nome, "R") || !strcmp(nome, "ZL") || !strcmp(nome, "ZR");
 }
 
+// Tecla do teclado (versão de Linux): nome com mais de uma letra, como "Enter"
+static bool tecla(const char *nome) {
+    return nome[0] && nome[1] && !ombro(nome);
+}
+
+static bool g_controle;
+
+void ui_definir_controle(bool sim) { g_controle = sim; }
+
+static const char *botao_da_tecla(const char *nome) {
+    static const char *const pares[][2] = {{"Enter", "A"}, {"Esc", "B"}, {"F5", "X"}, {"Del", "Y"}};
+    for (size_t i = 0; g_controle && i < sizeof pares / sizeof *pares; i++)
+        if (!strcmp(nome, pares[i][0]))
+            return pares[i][1];
+    return nome;
+}
+
 static int largura_botao(const char *nome) {
+    if (tecla(nome))
+        return largura(17, nome) + 20;
     return ombro(nome) ? (nome[1] ? 46 : 42) : 30;
 }
 
@@ -589,6 +608,12 @@ static void botao(int cx, int cy, const char *nome) {
                     misturar(i, j, COR_BOTAO, cobre);
             }
         texto(cx + (esq ? 3 : -3), cy - (nome[1] ? 8 : 9), nome[1] ? 15 : 17, COR_ESCURO, nome, 1);
+        return;
+    }
+    if (tecla(nome)) {
+        int w = largura_botao(nome);
+        retangulo(cx - w / 2, cy - 13, w, 26, 5, COR_BOTAO);
+        texto(cx, cy - 9, 17, COR_ESCURO, nome, 1);
         return;
     }
     circulo((float)cx, (float)cy, 15, COR_BOTAO, 1.0f);
@@ -617,10 +642,10 @@ static void rodape_em(const char *r, int x_direita, int y) {
         if (!igual)
             continue;
         *igual = '\0';
-        const char *rotulo = igual + 1;
-        int w = largura(22, rotulo), meio = largura_botao(partes[i]) / 2;
+        const char *rotulo = igual + 1, *nome = botao_da_tecla(partes[i]);
+        int w = largura(22, rotulo), meio = largura_botao(nome) / 2;
         texto(x - w, y, 22, COR_TEXTO2, rotulo, 0);
-        botao(x - w - 11 - meio, y + 14, partes[i]);
+        botao(x - w - 11 - meio, y + 14, nome);
         x -= w + 11 + 2 * meio + 36;
     }
 }
