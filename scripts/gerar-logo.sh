@@ -1,6 +1,6 @@
 #!/bin/sh
 # Gera, a partir dos SVG em assets/logo, tudo o que usa o logo:
-#   - os PNG (logo de 32 a 1024 px, ícone do PC de 256 a 1024 px)
+#   - os PNG (logo de 32 a 1024 px, ícone do PC de 16 a 1024 px, por gerar-icone.py)
 #   - icon.jpg (ícone do .nro: 256x256; JPEG não tem transparência, por isso o fundo preto)
 #   - source/ui/logo_png.h (o NXStream-logo-512.png embutido no app; as telas
 #     desenham ESSE arquivo, reduzido para o tamanho de cada lugar)
@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 L=assets/logo
 for s in 128 256 512 1024; do rsvg-convert -w $s -h $s $L/NXStream-logo.svg -o $L/NXStream-logo-$s.png; done
 for s in 32 48 64; do rsvg-convert -w $s -h $s $L/NXStream-logo-pequeno.svg -o $L/NXStream-logo-$s.png; done
-for s in 256 512 1024; do rsvg-convert -w $s -h $s $L/NXStream-icone.svg -o $L/NXStream-icone-$s.png; done
+python3 scripts/gerar-icone.py
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
 rsvg-convert -w 256 -h 256 $L/NXStream-icone-switch.svg -o "$TMP"

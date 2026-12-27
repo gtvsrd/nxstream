@@ -93,7 +93,9 @@ instalar: $(ALVO)
 	install -Dm755 $(ALVO) $(DESTDIR)$(PREFIX)/bin/nxstream
 	install -Dm644 empacotamento/$(APP_ID).desktop $(DESTDIR)$(PREFIX)/share/applications/$(APP_ID).desktop
 	install -Dm644 assets/logo/NXStream-icone.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/$(APP_ID).svg
-	install -Dm644 assets/logo/NXStream-icone-256.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/$(APP_ID).png
+	for t in 16 22 24 32 48 64 128 256; do \
+		install -Dm644 assets/logo/NXStream-icone-$$t.png \
+			$(DESTDIR)$(PREFIX)/share/icons/hicolor/$${t}x$$t/apps/$(APP_ID).png || exit 1; done
 	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/nxstream/LICENSE
 
 clean:
