@@ -6,10 +6,10 @@ Anel bicolor com o **N** em vermelho e a diagonal do **X** em verde, cortando o 
 |---|---|
 | `NXStream-logo.svg` | Original vetorial, fundo transparente (tamanhos acima de 64 px) |
 | `NXStream-logo-pequeno.svg` | Traço mais grosso, para 64 px ou menos |
-| `NXStream-icone.svg` | Ícone do app no PC: fundo transparente, contorno preto e pontas arredondadas. Gerado por `scripts/gerar-icone.py`: mude o desenho lá |
+| `NXStream-icone.svg` | Ícone do app no PC: fundo transparente, contorno preto e pontas retas. Gerado por `scripts/gerar-icone.py`: mude o desenho lá |
 | `NXStream-icone-switch.svg` | Ícone do `.nro`: logo com margem sobre fundo preto (JPEG não tem transparência) |
 | `NXStream-logo-{32,48,64,128,256,512,1024}.png` | Logo em PNG transparente (32–64 vêm da versão pequena) |
-| `NXStream-icone-{16..1024}.png` | Ícone do PC em PNG, cada tamanho pequeno alinhado aos pixels dele |
+| `NXStream-icone-{16..1024}.png` | Ícone do PC em PNG, com bordas suavizadas; os pequenos são alinhados aos pixels |
 
 Cores: vermelho `#F0353D`, verde `#2BD46A`, contorno e fundo `#000000`.
 

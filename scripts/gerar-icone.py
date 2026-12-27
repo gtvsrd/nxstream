@@ -1,55 +1,68 @@
 #!/usr/bin/env python3
-"""Ícone do app no PC: fundo transparente, contorno preto e pontas arredondadas.
+"""Ícone do app no PC: fundo transparente, contorno preto e pontas retas.
 
-Gera assets/logo/NXStream-icone.svg e os PNG. Cada tamanho pequeno é desenhado para os
-pixels dele (barras e contorno em pixels inteiros): só reduzir o grande deixa a borda
-serrilhada e borrada. Só traços simples, sem clipPath, que o Qt do KDE não aplica.
-Precisa de rsvg-convert. Rodar na raiz do repositório.
+Gera assets/logo/NXStream-icone.svg e os PNG. Contra o serrilhado:
+  - cada PNG é desenhado várias vezes maior e reduzido, com transição suave nas bordas;
+  - nos tamanhos pequenos, as barras do N e o contorno ocupam pixels inteiros.
+Só formas simples, sem clipPath, que o Qt do KDE não aplica.
+Precisa de rsvg-convert e ffmpeg. Rodar na raiz do repositório.
 """
 import math
+import os
 import subprocess
+import tempfile
 
 PASTA = "assets/logo/"
 VERMELHO, VERDE, PRETO = "#F0353D", "#2BD46A", "#000000"
 
 
 def desenho(z):
-    c = z / 2
-    contorno = max(1, z * 0.024) if z < 128 else z * 0.024
-    if z <= 48:
-        contorno = max(1, round(contorno))
-    anel = max(2, round(z * 0.092))
-    barra = max(2, round(z * 0.084))
-    raio = c - contorno - anel / 2
-    folga = z * 0.018 if z > 48 else 0  # nos pequenos, os contornos do N e do anel se juntam
-    canto = (raio - anel / 2 - 2 * contorno - folga - barra / 2) / math.sqrt(2)
-    canto = math.floor(canto + barra / 2) - barra / 2  # bordas das barras em pixels inteiros
-    vao = math.asin((anel / 2 + contorno + max(0.5, z * 0.012)) / raio)
+    u = z / 100
+    pequeno = z <= 64
+    contorno = max(1, round(2.6 * u)) if pequeno else 2.6 * u
+    anel = max(2, round(9.4 * u)) if pequeno else 9.4 * u
+    barra = max(2, round(8 * u)) if pequeno else 8 * u
+    raio = z / 2 - contorno - anel / 2 - (0 if pequeno else 1.1 * u)
+    h = round(22 * u) if pequeno else 22 * u    # metade da largura e da altura do N
+    hy = round(23 * u) if pequeno else 23 * u
 
-    def ponto(a):
-        return f"{c + raio * math.cos(a):.3f} {c + raio * math.sin(a):.3f}"
+    def arco(inicio, fim, sobra):
+        a, b = math.radians(inicio) - sobra / raio, math.radians(fim) + sobra / raio
+        p = [f"{raio * f(t):.3f}" for t in (a, b) for f in (math.cos, math.sin)]
+        return f"M{p[0]} {p[1]} A{raio:.3f} {raio:.3f} 0 0 1 {p[2]} {p[3]}"
 
-    def arco(meio):  # metade do anel, menos o vão, em volta do ângulo dado
-        return f"M{ponto(meio - math.pi / 2 + vao)} A{raio:.3f} {raio:.3f} 0 0 1 {ponto(meio + math.pi / 2 - vao)}"
+    # Diagonais do N e do X: retas y = ±m·x ± o
+    m = (hy - barra / 2) / (h - barra / 2)
+    o = barra / 2 * math.sqrt(1 + m * m)
+    dentro, topo = h - barra, (hy - o) / m
+    n = [(-h, -hy), (-topo, -hy), (dentro, m * dentro - o), (dentro, max(-hy, -m * dentro - o)), (topo, -hy), (h, -hy)]
+    x = [(topo, -hy), (h, -hy), (h, o - m * h)]
 
-    a, b = f"{c - canto:g}", f"{c + canto:g}"
-    partes = [
-        (arco(math.radians(225)), VERMELHO, anel),
-        (arco(math.radians(45)), VERDE, anel),
-        (f"M{a} {b} V{a} L{b} {b} V{a}", VERMELHO, barra),
-        (f"M{b} {a} L{a} {b}", VERDE, barra),
-    ]
     linhas = []
-    for d, cor, larg in partes:
-        for cr, w in ((PRETO, larg + 2 * contorno), (cor, larg)):
-            linhas.append(f'  <path d="{d}" fill="none" stroke="{cr}" stroke-width="{w:g}" '
-                          'stroke-linecap="round" stroke-linejoin="round"/>')
+    for inicio, cor in ((144.6, VERMELHO), (-35.4, VERDE)):
+        for cr, w, sobra in ((PRETO, anel + 2 * contorno, contorno), (cor, anel, 0)):
+            linhas.append(f'<path d="{arco(inicio, inicio + 158.3, sobra)}" fill="none" stroke="{cr}" stroke-width="{w:g}"/>')
+    for meia, cor in ((n, VERMELHO), (x, VERDE)):
+        pontos = " ".join(f"{a:.3f},{b:.3f}" for a, b in meia + [(-a, -b) for a, b in meia])
+        linhas.append(f'<polygon points="{pontos}" fill="{PRETO}" stroke="{PRETO}" '
+                      f'stroke-width="{2 * contorno:g}" stroke-linejoin="round"/>')
+        linhas.append(f'<polygon points="{pontos}" fill="{cor}"/>')
+    corpo = "\n".join("    " + linha for linha in linhas)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {z} {z}" width="{z}" height="{z}">\n'
-            '  <!-- Gerado por scripts/gerar-icone.py. Não editar. -->\n' + "\n".join(linhas) + "\n</svg>\n")
+            f'  <!-- Gerado por scripts/gerar-icone.py. Não editar. -->\n'
+            f'  <g transform="translate({z / 2:g} {z / 2:g})">\n{corpo}\n  </g>\n</svg>\n')
 
 
 with open(PASTA + "NXStream-icone.svg", "w") as f:
     f.write(desenho(1024))
-for z in (16, 22, 24, 32, 48, 64, 128, 256, 512, 1024):
-    subprocess.run(["rsvg-convert", "-w", str(z), "-h", str(z), "-o", f"{PASTA}NXStream-icone-{z}.png"],
-                   input=desenho(z).encode(), check=True)
+with tempfile.TemporaryDirectory() as tmp:
+    grande = os.path.join(tmp, "grande.png")
+    for z in (16, 22, 24, 32, 48, 64, 128, 256, 512, 1024):
+        vezes = 16 if z <= 256 else 4
+        subprocess.run(["rsvg-convert", "-w", str(z * vezes), "-h", str(z * vezes), "-o", grande],
+                       input=desenho(z).encode(), check=True)
+        # area: média exata, nítida nos pequenos; bilinear: mistura também o vizinho, mais suave
+        filtro = "area" if z <= 32 else "bilinear"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", grande, "-vf",
+                        f"scale={z}:{z}:flags={filtro}+accurate_rnd+full_chroma_int,format=rgba",
+                        f"{PASTA}NXStream-icone-{z}.png"], check=True)

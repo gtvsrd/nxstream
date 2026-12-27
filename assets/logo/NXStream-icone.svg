@@ -1,11 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <!-- Gerado por scripts/gerar-icone.py. Não editar. -->
-  <path d="M146.970 758.428 A440.424 440.424 0 0 1 758.428 146.970" fill="none" stroke="#000000" stroke-width="143.152" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M146.970 758.428 A440.424 440.424 0 0 1 758.428 146.970" fill="none" stroke="#F0353D" stroke-width="94" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M877.030 265.572 A440.424 440.424 0 0 1 265.572 877.030" fill="none" stroke="#000000" stroke-width="143.152" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M877.030 265.572 A440.424 440.424 0 0 1 265.572 877.030" fill="none" stroke="#2BD46A" stroke-width="94" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M313 711 V313 L711 711 V313" fill="none" stroke="#000000" stroke-width="135.152" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M313 711 V313 L711 711 V313" fill="none" stroke="#F0353D" stroke-width="86" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M711 313 L313 711" fill="none" stroke="#000000" stroke-width="135.152" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M711 313 L313 711" fill="none" stroke="#2BD46A" stroke-width="86" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(512 512)">
+    <path d="M-331.141 267.971 A425.984 425.984 0 0 1 253.271 -342.514" fill="none" stroke="#000000" stroke-width="149.504"/>
+    <path d="M-347.231 246.765 A425.984 425.984 0 0 1 231.384 -357.665" fill="none" stroke="#F0353D" stroke-width="96.256"/>
+    <path d="M331.141 -267.971 A425.984 425.984 0 0 1 -253.271 342.514" fill="none" stroke="#000000" stroke-width="149.504"/>
+    <path d="M347.231 -246.765 A425.984 425.984 0 0 1 -231.384 357.665" fill="none" stroke="#2BD46A" stroke-width="96.256"/>
+    <polygon points="-225.280,-235.520 -166.702,-235.520 143.360,91.767 143.360,-210.881 166.702,-235.520 225.280,-235.520 225.280,235.520 166.702,235.520 -143.360,-91.767 -143.360,210.881 -166.702,235.520 -225.280,235.520" fill="#000000" stroke="#000000" stroke-width="53.248" stroke-linejoin="round"/>
+    <polygon points="-225.280,-235.520 -166.702,-235.520 143.360,91.767 143.360,-210.881 166.702,-235.520 225.280,-235.520 225.280,235.520 166.702,235.520 -143.360,-91.767 -143.360,210.881 -166.702,235.520 -225.280,235.520" fill="#F0353D"/>
+    <polygon points="166.702,-235.520 225.280,-235.520 225.280,-178.239 -166.702,235.520 -225.280,235.520 -225.280,178.239" fill="#000000" stroke="#000000" stroke-width="53.248" stroke-linejoin="round"/>
+    <polygon points="166.702,-235.520 225.280,-235.520 225.280,-178.239 -166.702,235.520 -225.280,235.520 -225.280,178.239" fill="#2BD46A"/>
+  </g>
 </svg>
