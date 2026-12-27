@@ -209,6 +209,16 @@ int main(void) {
     d.RumbleTriggers = ao_gatilhos;
     SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
     conferir(id && controle_abrir(id), "controle virtual aberto");
+    // Recém-conectado, sem nenhum sinal ainda: o Linux informa tudo no mínimo
+    SDL_Joystick *novo = SDL_OpenJoystick(id);
+    for (int i = SDL_GAMEPAD_AXIS_LEFTX; i <= SDL_GAMEPAD_AXIS_RIGHTY; i++)
+        SDL_SetJoystickVirtualAxis(novo, i, -32768);
+    EstadoControle vazio = ler(true);
+    conferir(!vazio.lx && !vazio.ly && !vazio.rx && !vazio.ry && !controle_botoes(), "controle sem sinal ainda fica parado");
+    for (int i = SDL_GAMEPAD_AXIS_LEFTX; i <= SDL_GAMEPAD_AXIS_RIGHTY; i++)
+        SDL_SetJoystickVirtualAxis(novo, i, 0);
+    ler(true);
+    SDL_CloseJoystick(novo);
     testar_sinal();
     SDL_Joystick *j = SDL_GetJoystickFromID(id);
     for (int e = SDL_GAMEPAD_AXIS_LEFT_TRIGGER; e <= SDL_GAMEPAD_AXIS_RIGHT_TRIGGER; e++)

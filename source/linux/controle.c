@@ -68,19 +68,34 @@ static int achar_fd(const char *caminho) {
 static Sinal g_sinal;
 static unsigned long g_sinal_pausas, g_sinal_mudancas; // no último resumo
 static double g_sinal_t;
+static int g_alcance[4][2];        // menor e maior valor de cada analógico desde a conexão
+static unsigned g_cruz[4];         // vezes que cada lado do direcional foi apertado
+
+// Um controle que acabou de conectar só diz onde estão os analógicos quando algo
+// nele muda. Até lá o Linux informa zero, que nos de Xbox é todo para cima e para a
+// esquerda (os dois no canto ao mesmo tempo: não acontece com o controle na mão).
+static bool sem_leitura(void) {
+    for (int i = SDL_GAMEPAD_AXIS_LEFTX; i <= SDL_GAMEPAD_AXIS_RIGHTY; i++)
+        if (SDL_GetGamepadAxis(g_pad, (SDL_GamepadAxis)i) > -32767)
+            return false;
+    return true;
+}
 
 const Sinal *controle_sinal(void) { return &g_sinal; }
 
 static void sinal_resumo(void) {
     LOG("controle: sinal: %lu mudancas, ritmo %.1f ms, %lu pausas (max %.0f ms, soma %.1f s)", g_sinal.mudancas,
         sinal_ritmo_ms(&g_sinal), g_sinal.pausas, g_sinal.pausa_max_ms, g_sinal.pausa_total_ms / 1000);
+    LOG("controle: alcance: esquerdo x %d a %d, y %d a %d; direito x %d a %d, y %d a %d; direcional: %u cima, "
+        "%u baixo, %u esquerda, %u direita", g_alcance[0][0], g_alcance[0][1], g_alcance[1][0], g_alcance[1][1],
+        g_alcance[2][0], g_alcance[2][1], g_alcance[3][0], g_alcance[3][1], g_cruz[0], g_cruz[1], g_cruz[2], g_cruz[3]);
     g_sinal_pausas = g_sinal.pausas;
     g_sinal_mudancas = g_sinal.mudancas;
     g_sinal_t = agora_s();
 }
 
 static void sinal_medir(void) {
-    if (!g_pad)
+    if (!g_pad || sem_leitura())
         return;
     int eixos[SINAL_EIXOS];
     uint32_t botoes = 0;
@@ -88,6 +103,14 @@ static void sinal_medir(void) {
         eixos[i] = SDL_GetGamepadAxis(g_pad, (SDL_GamepadAxis)i);
     for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT && i < 32; i++)
         botoes |= (uint32_t)SDL_GetGamepadButton(g_pad, (SDL_GamepadButton)i) << i;
+    for (int i = 0; i < 4; i++) {
+        g_alcance[i][0] = SDL_min(g_alcance[i][0], eixos[i]);
+        g_alcance[i][1] = SDL_max(g_alcance[i][1], eixos[i]);
+    }
+    static uint32_t antes;
+    for (int i = 0; i < 4; i++)
+        g_cruz[i] += (botoes & ~antes) >> (SDL_GAMEPAD_BUTTON_DPAD_UP + i) & 1;
+    antes = botoes;
     double ms = sinal_ler(&g_sinal, eixos, botoes, SDL_GetTicksNS());
     if (ms > 0 && g_sinal.pausas <= 40)
         LOG("controle: sinal parado por %.0f ms no meio de um movimento", ms);
@@ -118,6 +141,8 @@ bool controle_abrir(SDL_JoystickID id) {
     g_pad = p;
     g_fd = achar_fd(SDL_GetGamepadPath(p));
     memset(&g_sinal, 0, sizeof g_sinal);
+    memset(g_alcance, 0, sizeof g_alcance);
+    memset(g_cruz, 0, sizeof g_cruz);
     g_sinal_pausas = g_sinal_mudancas = 0;
     g_sinal_t = agora_s();
     const int barramento = SDL_GetJoystickGUID(SDL_GetGamepadJoystick(p)).data[0]; // BUS_* do kernel
@@ -183,6 +208,8 @@ static void ler_sdl(EstadoControle *s) {
             }
         }
     }
+    if (sem_leitura())
+        return;
     s->lx = eixo(SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTX));
     s->rx = eixo(SDL_GetGamepadAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHTX));
     // Na SDL, y positivo é para baixo; no pacote do Xbox, para cima
