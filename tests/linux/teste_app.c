@@ -256,6 +256,9 @@ static long g_tam_video;
 static struct { atomic_int pc; atomic_int trilha; atomic_bool coletou, aberta; char sdp[32768]; } g_x;
 static atomic_int g_inputs;
 static atomic_uint g_botoes, g_botoes_vistos;
+// Cada mudança dos botões, como o Xbox a recebeu
+static struct { double t; unsigned b; } g_hist[4096];
+static atomic_int g_n_hist;
 static atomic_int g_chaves;
 
 static void x_coleta(int pc, rtcGatheringState e, void *u) { (void)pc; (void)u; if (e == RTC_GATHERING_COMPLETE) g_x.coletou = true; }
@@ -277,6 +280,11 @@ static void x_mensagem(int id, const char *d, int tam, void *u) {
         if (tipo & 1) pos += 1 + p[pos] * 28;
         if ((tipo & 2) && pos + 4 <= n) {
             unsigned b = p[pos + 2] | p[pos + 3] << 8;
+            if (b != g_botoes && g_n_hist < 4096) {
+                g_hist[g_n_hist].t = agora();
+                g_hist[g_n_hist].b = b;
+                g_n_hist++;
+            }
             g_botoes = b;
             g_botoes_vistos |= b;
         }
@@ -445,6 +453,49 @@ static SDL_Joystick *g_pad;
 static void botao(int b, bool apertado) { SDL_SetJoystickVirtualButton(g_pad, b, apertado); }
 static void toque(int b) { botao(b, true); usleep(60000); botao(b, false); usleep(80000); }
 
+// Apertos em ritmo de jogo, com os analógicos em movimento: o Xbox tem que receber
+// cada um deles uma vez, na ordem, sem nada junto e sem demora.
+static void bateria_de_botoes(const char *nome) {
+    static const struct { int sdl; unsigned xbox; } B[] = {
+        {SDL_GAMEPAD_BUTTON_DPAD_UP, XB_CIMA}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, XB_BAIXO},
+        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, XB_ESQUERDA}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, XB_DIREITA},
+        {SDL_GAMEPAD_BUTTON_SOUTH, XB_A}, {SDL_GAMEPAD_BUTTON_EAST, XB_B}, {SDL_GAMEPAD_BUTTON_WEST, XB_X},
+        {SDL_GAMEPAD_BUTTON_NORTH, XB_Y}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, XB_LB}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, XB_RB},
+    };
+    enum { N = 80 };
+    static double quando[N * 2];
+    unsigned esperado[N * 2], semente = 7;
+    ESPERAR(!g_botoes, 1);
+    g_n_hist = 0;
+    for (int i = 0; i < N; i++) {
+        semente = semente * 1103515245 + 12345;
+        int k = (int)(semente >> 16) % 10, dura = i % 4 == 3 ? 20 : 60 + (int)(semente >> 20) % 80;
+        esperado[i * 2] = B[k].xbox;
+        esperado[i * 2 + 1] = 0;
+        for (int v = 1; v >= 0; v--) {
+            quando[i * 2 + !v] = agora();
+            botao(B[k].sdl, v);
+            for (int ms = 0; ms < (v ? dura : 40); ms += 4) {
+                SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTX, (Sint16)(ms * 211 % 20000));
+                usleep(4000);
+            }
+        }
+    }
+    SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTX, 0);
+    ESPERAR(g_n_hist >= N * 2, 1);
+    int certos = 0, total = g_n_hist;
+    double pior = 0, soma = 0;
+    for (int i = 0; i < N * 2 && i < total; i++) {
+        certos += g_hist[i].b == esperado[i];
+        double d = (g_hist[i].t - quando[i]) * 1000;
+        soma += d;
+        if (d > pior) pior = d;
+    }
+    printf("       %s: %d de %d mudancas certas (%d recebidas), demora media %.1f ms, pior %.1f ms\n", nome, certos, N * 2,
+           total, soma / (N * 2), pior);
+    conferir(certos == N * 2 && total == N * 2 && pior < 60, nome);
+}
+
 static void conferir(bool ok, const char *o_que) {
     pthread_mutex_lock(&g_trava);
     if (ok) printf("ok     %s\n", o_que);
@@ -505,6 +556,8 @@ static void *roteiro(void *u) {
     conferir(ESPERAR(g_botoes_vistos == XB_A, 1), "A chega ao Xbox");
     toque(SDL_GAMEPAD_BUTTON_START);
     conferir(ESPERAR(g_botoes_vistos & XB_MENU, 1), "Menu chega ao Xbox");
+    usleep(200000);
+    bateria_de_botoes("botoes em ritmo de jogo");
     g_foco = false;
     usleep(100000);
     g_botoes_vistos = 0;
@@ -713,8 +766,8 @@ int main(int argc, char **argv) {
     pthread_t a, b;
     pthread_create(&b, NULL, thread_video, NULL);
     pthread_create(&a, NULL, roteiro, NULL);
-    char *args[] = {"nxstream", NULL};
-    int rc = nx_main(1, args);
+    char *args[] = {"nxstream", getenv("TESTE_RITMO") ? "--ritmo-fixo" : NULL, NULL};
+    int rc = nx_main(args[1] ? 2 : 1, args);
     pthread_join(a, NULL);
     conferir(rc == 0, "app terminou sem erro");
     g_parar = true;

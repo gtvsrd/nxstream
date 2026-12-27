@@ -11,6 +11,7 @@
 // Argumentos, pasta de dados, log e janela. false = sair com *saida.
 bool linux_iniciar(int argc, char *argv[], int *saida);
 bool linux_forcar_720p(void);     // --720p: ganha da configuração
+bool linux_ritmo_fixo(void);      // --ritmo-fixo: sem envios antes da hora quando um botão muda
 void linux_encerrar(void);
 
 bool janela_aberta(void);         // false = o usuário fechou a janela

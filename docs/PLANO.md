@@ -19,6 +19,7 @@
 - **v0.11.1**: carga da nuvem mais rápida (gzip, nomes no SD): 2ª abertura em 5,7 s.
 - **v0.11.4**: grava no log o motivo quando o Xbox encerra a conexão.
 - **v0.14.0**: xCloud fase X4 (experimento): depois de uma queda, tenta voltar à mesma sessão da nuvem antes de abrir uma nova.
+- **v0.18.3** (27/12): no Linux, o log conta cada botão apertado e enviado ao Xbox; `--ritmo-fixo` manda o controle a 60 por segundo, para comparar.
 - **v0.18.2** (27/12): direcional em cruz no Linux: trocar de lado não manda mais os dois lados juntos, e soltar vale já no primeiro envio.
 - **v0.18.1** (27/12): no Linux, um controle ligado com o app já aberto não aparece mais com os analógicos no canto; o log mostra o alcance de cada analógico e os apertos do direcional.
 - **v0.18.0** (27/12): versão para Linux com as mesmas funções (`source/linux/`). Toque na tela do Switch e mouse no PC em todas as telas e menus. No PC, as telas são desenhadas no tamanho da janela, sem faixas pretas. Lista da nuvem em paralelo, painel de estatísticas mais estreito (F3 no PC) e ícone do PC transparente.

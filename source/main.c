@@ -2854,7 +2854,8 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
 #else
             // Quadro novo, botão ou a hora do próximo pacote: o que vier primeiro
             double base = relogio_s() - segundos_desde(inicio);
-            bool tem = janela_esperar_quadro(base + ultimo_envio + 0.008, base + proximo_envio);
+            bool tem = janela_esperar_quadro(base + (linux_ritmo_fixo() ? proximo_envio : ultimo_envio + 0.008),
+                                             base + proximo_envio);
             long long pts = video_tela_desenhar(tem ? decod_pegar_quadro() : NULL);
 #endif
             if (pts >= 0 && num_metadados < INPUT_MAX_METADADOS) {
@@ -2977,7 +2978,8 @@ static Passo passo_conectar(AuthStreaming *streaming, XSessao *sessao, double te
 #ifdef __SWITCH__
             const bool enviar = true;
 #else
-            const bool enviar = agora >= proximo_envio || (controle_mudou() && agora - ultimo_envio >= 0.008);
+            const bool enviar = agora >= proximo_envio ||
+                                (!linux_ritmo_fixo() && controle_mudou() && agora - ultimo_envio >= 0.008);
             if (enviar) {
                 ultimo_envio = agora;
                 proximo_envio = agora - proximo_envio < 1.0 / 60 ? proximo_envio + 1.0 / 60 : agora + 1.0 / 60;
